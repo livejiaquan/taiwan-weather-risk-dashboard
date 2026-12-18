@@ -744,15 +744,15 @@ function NationalTable({
       <TitleBar id="national-title">全台縣市警特報（各縣市）</TitleBar>
       <Band>色塊：紅＝警報、橙＝特報；灰＝未列。點縣市名稱可切換目的地。</Band>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[34rem] border-collapse text-center">
+        <table className="w-full table-fixed border-collapse text-center sm:min-w-[34rem]">
           {REGIONS.map((region) => (
             <tbody key={region}>
               <tr className="bg-band">
-                <th scope="col" className="w-[30%] border-t-2 border-rule px-2 py-2 text-base font-bold">
+                <th scope="col" className="w-[28%] border-t-2 border-rule px-1 py-2 text-base font-bold sm:w-[30%] sm:px-2">
                   {REGION_LABELS[region]}
                 </th>
                 {HAZARD_COLUMNS.map((column) => (
-                  <th key={column.key} scope="col" className="border-l border-t-2 border-rule px-1 py-2 text-sm font-normal">
+                  <th key={column.key} scope="col" className="border-l border-t-2 border-rule px-0 py-2 text-[13px] font-normal sm:px-1 sm:text-sm">
                     {column.label}
                   </th>
                 ))}
@@ -766,7 +766,7 @@ function NationalTable({
                         type="button"
                         aria-pressed={county.countyName === selectedCountyName}
                         onClick={() => selectAndReveal(county.countyName)}
-                        className="min-h-touch w-full px-2 text-base underline underline-offset-4 lg:min-h-9"
+                        className="min-h-touch w-full px-1 text-base underline underline-offset-4 sm:px-2 lg:min-h-9"
                       >
                         {county.countyName}
                       </button>
@@ -1101,7 +1101,7 @@ function ObservationSection({ snapshot, result }: { snapshot: RiskSnapshot; resu
                 <span className="tabular text-xl font-bold">{row.item ? formatNumber(row.item.value) : "--"}</span>
                 <span className="ml-1 text-sm text-muted">{row.item ? row.unit : "無資料"}</span>
                 <span className="ml-3 text-base">{row.item ? `${row.item.countyName} ${row.item.stationName}` : "測站未回傳"}</span>
-                <span className="tabular block text-xs text-muted">{sourceSummary(result, row.source)}</span>
+                <span className="tabular block text-[13px] text-muted sm:text-xs">{sourceSummary(result, row.source)}</span>
               </td>
             </tr>
           ))}
@@ -1159,14 +1159,14 @@ function SourceList({ sources }: { sources: SourceStatus[] }) {
         return (
           <li key={source.key} className="flex flex-col gap-2 border-t border-rule px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
             <div className="min-w-0">
-              <a href={source.url} target="_blank" rel="noreferrer" className="text-base font-bold text-ink underline-offset-4 hover:underline">
+              <a href={source.url} target="_blank" rel="noreferrer" className="inline-flex min-h-touch items-center text-base font-bold text-ink underline-offset-4 hover:underline lg:min-h-0">
                 {source.label}
               </a>
               <span className="ml-2 text-sm text-muted">{source.id}</span>
               {source.error ? <p className="mt-1 break-words text-sm text-alarm-ink">即時來源：{source.error}</p> : null}
             </div>
             <div className="flex shrink-0 items-start gap-3 sm:text-right">
-              <p className="tabular text-xs text-muted">
+              <p className="tabular text-[13px] text-muted sm:text-xs">
                 來源時間：{source.updatedAt ? formatDateTime(source.updatedAt) : "未提供"}
                 <br />
                 {source.provenance === "cache"
