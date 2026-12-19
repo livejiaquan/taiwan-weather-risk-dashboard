@@ -235,7 +235,7 @@ export function App() {
       {/* Layout rhythm: left-aligned page, a wide list column and a narrow map column (docs/design.md). */}
       <main className={PAGE}>
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1043px)_320px] lg:items-start">
-          <section id="county-focus" tabIndex={-1} aria-label="目的地警特報" className="min-w-0 scroll-mt-14 focus:outline-none">
+          <section id="county-focus" tabIndex={-1} aria-label="目的地警特報" className="min-w-0 scroll-mt-16 focus:outline-none">
             <Breadcrumb selectedCountyName={selectedCountyName} onSelectCounty={selectCounty} />
             <AnswerTable
               state={state}
@@ -249,6 +249,8 @@ export function App() {
               onClearCounty={() => {
                 selectCounty("");
                 window.scrollTo?.({ top: 0, behavior: "smooth" });
+                // The button disappears with the county; hand focus to the picker so keyboard users keep their place.
+                document.getElementById("county-select")?.focus({ preventScroll: true });
               }}
             />
           </section>
@@ -508,9 +510,13 @@ function AnswerTable({
   return (
     <article className="border border-rule bg-surface" aria-live="polite">
       <div className="flex min-h-9 items-center justify-between gap-3 bg-brand px-4 py-1 text-base font-bold text-white">
-        <span className="[text-wrap:balance]">{selectedCountyName || "全台"}的警特報（發布狀況）</span>
+        <span>
+          {/* Two unbreakable phrases: a narrow bar wraps between them, never inside 警特報. */}
+          <span className="inline-block">{selectedCountyName || "全台"}的警特報</span>
+          <span className="inline-block">（發布狀況）</span>
+        </span>
         {selectedCountyName ? (
-          <button type="button" onClick={onClearCounty} className="-my-1 -mr-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center px-2 text-sm font-bold underline underline-offset-4">
+          <button type="button" onClick={onClearCounty} className="-my-1 -mr-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center px-2 text-sm font-bold underline underline-offset-4 focus-visible:outline-white focus-visible:outline-offset-[-3px]">
             看全台
           </button>
         ) : null}
@@ -534,7 +540,7 @@ function AnswerTable({
                 {part === "focal" ? (
                   <span
                     className={`block leading-tight tracking-tight ${
-                      answer.tone === "calm" || (state.status === "loading" && !result) ? "text-2xl font-bold lg:text-3xl" : "text-4xl font-black lg:text-5xl"
+                      answer.tone === "calm" || (state.status === "loading" && !result) ? "text-2xl font-bold lg:text-3xl" : "text-3xl font-black min-[360px]:text-4xl lg:text-5xl"
                     } ${TONE_FOCAL[answer.tone]}`}
                   >
                     {/* Each segment is an unbreakable phrase; lines may only break between them. */}
@@ -562,6 +568,18 @@ function AnswerTable({
         />
         <p className="mt-2 max-w-2xl text-base text-muted">{nationalHeadline ? "選縣市，看你要去的地方。" : answer.detail}</p>
         {!result && state.status === "loading" && !nationalLoading ? <LoadingState withCounty={Boolean(selectedCountyName)} /> : null}
+        {/* While a county loads, the official link sits here; the full action row (whose position depends on the warnings to come) replaces it on arrival. */}
+        {firstCountyLoad ? (
+          <a
+            href={OFFICIAL_WARNING_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-4 inline-flex min-h-touch w-full items-center justify-center gap-2 rounded-control border border-accent bg-transparent px-5 text-base font-bold text-accent transition hover:bg-accent-soft sm:w-auto"
+          >
+            到 CWA 官方頁確認
+            <ExternalLink strokeWidth={1.75} className="h-5 w-5" aria-hidden="true" />
+          </a>
+        ) : null}
       </div>
 
       {/* Level column + content, as in the JMA per-area table. */}
@@ -597,7 +615,6 @@ function AnswerTable({
 
       {selectedCounty && viewState !== "unavailable" ? <CountyObservations county={selectedCounty} /> : null}
 
-      {/* Not drawn during a county's first load: its height depends on the warnings that arrive, so drawing it early would make it jump. */}
       {firstCountyLoad ? null : (
         <div className="flex flex-col gap-3 border-t border-rule px-4 py-4 sm:flex-row sm:items-center lg:px-6">
           <a
