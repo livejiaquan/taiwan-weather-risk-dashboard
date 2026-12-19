@@ -459,7 +459,8 @@ describe("App trust-first warning contract", () => {
     });
     await waitFor(() => {
       expect(countySelect).toHaveValue("");
-      expect(screen.getByRole("heading", { name: "選一個縣市查看" })).toBeInTheDocument();
+      // The nationwide count is the visible headline, and the heading carries the same text.
+      expect(screen.getByRole("heading", { name: /\d+ \/ 22 縣市有警特報/ })).toBeInTheDocument();
     });
   });
 
@@ -490,7 +491,9 @@ describe("App trust-first warning contract", () => {
     const warningContent = within(warningSection);
 
     expect(warningContent.getByText("影響範圍：山區、低窪地區")).toBeInTheDocument();
-    expect(warningContent.getByText(/開始.*2026.*05.*30.*00:00.*結束.*2026.*05.*30.*02:00/)).toBeInTheDocument();
+    // Validity is shown once per block as a compact range; the county is a chip that switches destination.
+    expect(warningContent.getByText(/00:00 – 02:00/)).toBeInTheDocument();
+    expect(warningContent.getByRole("button", { name: "臺北市" })).toHaveAttribute("aria-pressed", "true");
     expect(warningContent.getByText("本站整理：")).toBeInTheDocument();
     expect(warningContent.getByRole("link", { name: /官方詳情/ })).toHaveAttribute(
       "href",
