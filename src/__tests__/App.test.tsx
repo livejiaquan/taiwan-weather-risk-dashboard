@@ -459,7 +459,8 @@ describe("App trust-first warning contract", () => {
     });
     await waitFor(() => {
       expect(countySelect).toHaveValue("");
-      expect(screen.getByRole("heading", { name: "選一個縣市查看" })).toBeInTheDocument();
+      // The nationwide count is the visible headline, and the heading carries the same text.
+      expect(screen.getByRole("heading", { name: /\d+ \/ 22 縣市有警特報/ })).toBeInTheDocument();
     });
   });
 

@@ -235,7 +235,7 @@ export function App() {
       {/* Layout rhythm: left-aligned page, a wide list column and a narrow map column (docs/design.md). */}
       <main className={PAGE}>
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1043px)_320px] lg:items-start">
-          <section id="county-focus" tabIndex={-1} aria-label="目的地警特報" className="min-w-0 focus:outline-none">
+          <section id="county-focus" tabIndex={-1} aria-label="目的地警特報" className="min-w-0 scroll-mt-14 focus:outline-none">
             <Breadcrumb selectedCountyName={selectedCountyName} onSelectCounty={selectCounty} />
             <AnswerTable
               state={state}
@@ -246,6 +246,10 @@ export function App() {
               now={now}
               selectedCounty={selectedCounty}
               selectedCountyName={selectedCountyName}
+              onClearCounty={() => {
+                selectCounty("");
+                window.scrollTo?.({ top: 0, behavior: "smooth" });
+              }}
             />
           </section>
 
@@ -422,7 +426,7 @@ function Breadcrumb({ selectedCountyName, onSelectCounty }: { selectedCountyName
           onChange={(event) => onSelectCounty(event.target.value)}
           className="min-h-touch w-full appearance-none border-0 bg-transparent py-2 pl-4 pr-12 text-base font-bold text-ink focus-visible:outline-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
         >
-          <option value="">全台｜選擇縣市</option>
+          <option value="">全台（不選縣市）</option>
           {REGIONS.map((region) => (
             <optgroup key={region} label={REGION_LABELS[region]}>
               {COUNTIES.filter((county) => county.region === region).map((county) => (
@@ -470,6 +474,7 @@ function AnswerTable({
   now,
   selectedCounty,
   selectedCountyName,
+  onClearCounty,
 }: {
   state: LoadState;
   viewState: WarningViewState;
@@ -479,6 +484,7 @@ function AnswerTable({
   now: number;
   selectedCounty: CountyRisk | null;
   selectedCountyName: string;
+  onClearCounty: () => void;
 }) {
   const answer: AnswerPresentation =
     state.status === "loading" && !result
@@ -496,12 +502,18 @@ function AnswerTable({
   // While the first load runs, hold the headline's footprint so the card does not jump when data arrives.
   const nationalLoading = !selectedCountyName && state.status === "loading" && !result;
   const compactTop = nationalHeadline || nationalLoading;
+  const firstCountyLoad = Boolean(selectedCountyName) && state.status === "loading" && !result;
   const dataTime = viewState === "unavailable" ? undefined : warningDataTime(result);
 
   return (
     <article className="border border-rule bg-surface" aria-live="polite">
-      <div className="flex min-h-9 items-center bg-brand px-4 py-1 text-base font-bold text-white">
-        {selectedCountyName || "全台"}的警特報（發布狀況）
+      <div className="flex min-h-9 items-center justify-between gap-3 bg-brand px-4 py-1 text-base font-bold text-white">
+        <span className="[text-wrap:balance]">{selectedCountyName || "全台"}的警特報（發布狀況）</span>
+        {selectedCountyName ? (
+          <button type="button" onClick={onClearCounty} className="-my-1 -mr-2 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center px-2 text-sm font-bold underline underline-offset-4">
+            看全台
+          </button>
+        ) : null}
       </div>
       <Band>{dataTime ? `${formatDateTime(dataTime)} 資料` : state.status === "loading" ? "正在讀取資料時間" : "資料時間未提供"}</Band>
 
@@ -513,29 +525,32 @@ function AnswerTable({
           </p>
         )}
         {/* The visual heading splits into sizes and phrases; the label keeps one clean sentence for assistive tech. */}
-        <h2 className={compactTop ? "sr-only" : "mt-2"} aria-label={answerTitle(answer)}>
-          {headingParts.map((part, index) => (
-            <Fragment key={part}>
-              {index > 0 ? " " : null}
-              {part === "focal" ? (
-                <span
-                  className={`block leading-tight tracking-tight ${
-                    answer.tone === "calm" || (state.status === "loading" && !result) ? "text-2xl font-bold lg:text-3xl" : "text-4xl font-black lg:text-5xl"
-                  } ${TONE_FOCAL[answer.tone]}`}
-                >
-                  {/* Each segment is an unbreakable phrase; lines may only break between them. */}
-                  {answer.focal.map((segment) => (
-                    <span key={segment} className="inline-block">
-                      {segment}
-                    </span>
-                  ))}
-                </span>
-              ) : (
-                <span className="block text-xl font-bold">{part}</span>
-              )}
-            </Fragment>
-          ))}
-        </h2>
+        {/* On the nationwide view the visible count line is the heading (see NationalFigure). */}
+        {compactTop ? null : (
+          <h2 className="mt-2" aria-label={answerTitle(answer)}>
+            {headingParts.map((part, index) => (
+              <Fragment key={part}>
+                {index > 0 ? " " : null}
+                {part === "focal" ? (
+                  <span
+                    className={`block leading-tight tracking-tight ${
+                      answer.tone === "calm" || (state.status === "loading" && !result) ? "text-2xl font-bold lg:text-3xl" : "text-4xl font-black lg:text-5xl"
+                    } ${TONE_FOCAL[answer.tone]}`}
+                  >
+                    {/* Each segment is an unbreakable phrase; lines may only break between them. */}
+                    {answer.focal.map((segment) => (
+                      <span key={segment} className="inline-block">
+                        {segment}
+                      </span>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="block text-xl font-bold">{part}</span>
+                )}
+              </Fragment>
+            ))}
+          </h2>
+        )}
         {!selectedCountyName ? <NationalFigure result={result} snapshot={snapshot} viewState={viewState} headline={compactTop} /> : null}
         {nationalLoading ? <div className="mt-3 h-6" aria-hidden="true" /> : null}
         <DataAgeNote
@@ -568,7 +583,7 @@ function AnswerTable({
             <p className="text-base">
               {warning.affectedAreas.length > 0
                 ? `影響範圍：${warning.affectedAreas.join("、")}`
-                : `影響縣市：${warning.countyName}；細部範圍以官方公告為準`}
+                : `影響縣市：${warning.countyName}（細部以官方公告為準）`}
             </p>
           </div>
         </div>
@@ -582,18 +597,21 @@ function AnswerTable({
 
       {selectedCounty && viewState !== "unavailable" ? <CountyObservations county={selectedCounty} /> : null}
 
-      <div className="flex flex-col gap-3 border-t border-rule px-4 py-4 sm:flex-row sm:items-center lg:px-6">
-        <a
-          href={officialWarningUrl(showWarnings[0])}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex min-h-touch items-center justify-center gap-2 rounded-control border border-accent bg-transparent px-5 text-base font-bold text-accent transition hover:bg-accent-soft"
-        >
-          到 CWA 官方頁確認
-          <ExternalLink strokeWidth={1.75} className="h-5 w-5" aria-hidden="true" />
-        </a>
-        <WarningTimes result={result} isLoading={state.status === "loading"} />
-      </div>
+      {/* Not drawn during a county's first load: its height depends on the warnings that arrive, so drawing it early would make it jump. */}
+      {firstCountyLoad ? null : (
+        <div className="flex flex-col gap-3 border-t border-rule px-4 py-4 sm:flex-row sm:items-center lg:px-6">
+          <a
+            href={officialWarningUrl(showWarnings[0])}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-touch items-center justify-center gap-2 rounded-control border border-accent bg-transparent px-5 text-base font-bold text-accent transition hover:bg-accent-soft"
+          >
+            到 CWA 官方頁確認
+            <ExternalLink strokeWidth={1.75} className="h-5 w-5" aria-hidden="true" />
+          </a>
+          <WarningTimes result={result} isLoading={state.status === "loading"} />
+        </div>
+      )}
     </article>
   );
 }
@@ -610,21 +628,23 @@ function NationalFigure({
   viewState: WarningViewState;
   headline: boolean;
 }) {
+  // As the nationwide headline this line is the section's h2, so the heading and the screen say the same thing.
+  const Tag = headline ? "h2" : "p";
   if (!snapshot || viewState === "unavailable") {
     // Rendered with interim text so the block keeps its height while loading.
     return (
-      <p className={`text-xl font-bold text-muted ${headline ? "flex min-h-[2.75rem] items-center" : "mt-4"}`}>
+      <Tag className={`text-xl font-bold text-muted ${headline ? "flex min-h-[2.75rem] items-center" : "mt-4"}`}>
         {!result ? "正在讀取全台警特報" : "全台狀態待確認，請以 CWA 官方頁為準"}
-      </p>
+      </Tag>
     );
   }
   const statuses = snapshot.counties.map((county) => countyMapStatus(county, viewState));
   const tone: Tone = statuses.includes("alarm") ? "alarm" : statuses.includes("advisory") ? "advisory" : "calm";
   return (
-    <p className={`tabular ${headline ? "" : "mt-4"}`}>
-      <span className={`text-3xl font-black lg:text-5xl ${TONE_FOCAL[tone]}`}>{snapshot.national.activeWarningCountyCount}</span>
-      <span className="ml-2 text-xl font-bold">/ {COUNTIES.length} 縣市有警特報</span>
-    </p>
+    <Tag className={`tabular ${headline ? "" : "mt-4"}`}>
+      <span className={`text-3xl font-black lg:text-5xl ${TONE_FOCAL[tone]}`}>{snapshot.national.activeWarningCountyCount}</span>{" "}
+      <span className="ml-1 text-xl font-bold">/ {COUNTIES.length} 縣市有警特報</span>
+    </Tag>
   );
 }
 
@@ -776,7 +796,10 @@ function NationalTable({
                 .filter((county) => county.region === region)
                 .map((county) => (
                   <tr key={county.countyName} className="border-t border-line">
-                    <th scope="row" className={`p-0 font-normal ${county.countyName === selectedCountyName ? "bg-accent-soft" : ""}`}>
+                    <th
+                      scope="row"
+                      className={`p-0 font-normal ${county.countyName === selectedCountyName ? "bg-accent-soft shadow-[inset_3px_0_0_rgb(var(--accent))]" : ""}`}
+                    >
                       <button
                         type="button"
                         aria-pressed={county.countyName === selectedCountyName}
@@ -1122,7 +1145,7 @@ function WarningGroupRows({
       {blocks.map((block) => (
         <div key={block.key} className="border-t border-rule px-4 py-3">
           <p className="text-base">{block.note}</p>
-          <p className="tabular text-sm text-muted">{block.validity}</p>
+          <p className="tabular text-sm text-muted">有效 {block.validity}</p>
           <ul className="mt-3 flex flex-wrap gap-2" aria-label={`${group.title}：${block.counties.length} 個縣市，點選切換目的地`}>
             {block.counties.map((countyName) => {
               const selected = countyName === selectedCountyName;
