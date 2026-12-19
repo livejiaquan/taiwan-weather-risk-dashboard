@@ -3,6 +3,8 @@ import {
   CloudLightning,
   ChevronDown,
   Clock3,
+  CheckCircle2,
+  ChevronRight,
   ExternalLink,
   Info,
   Loader2,
@@ -30,9 +32,8 @@ import {
   formatAge,
   formatClock,
   formatDateTime,
-  formatMetric,
   formatNumber,
-  formatValidity,
+  formatValidityRange,
   minutesSince,
   officialWarningUrl,
   sourceDisplay,
@@ -277,6 +278,8 @@ export function App() {
                   warningState={viewState}
                   warningStatus={state.data?.warnings}
                   selectedCountyName={selectedCountyName}
+                  now={now}
+                  onSelectCounty={selectCounty}
                 />
                 <ObservationSection snapshot={snapshot} result={state.data} />
                 <SourceFooter sources={state.data?.sources ?? []} />
@@ -387,47 +390,39 @@ function FreshnessPill({
       : tier === null
         ? "bg-alarm text-on-alarm"
         : tier === "fresh"
-          ? "bg-white text-brand"
+          ? "bg-transparent text-white"
           : "bg-advisory-soft text-advisory-ink";
   const title = dataTime ? `資料時間：${formatDateTime(dataTime)}` : "目前取不到 CWA 警特報資料";
 
   return (
     <span
-      className={`inline-flex h-11 items-center gap-2 rounded-control px-3 text-sm font-bold ${chip}`}
+      className={`inline-flex h-8 items-center gap-2 rounded-control px-2 text-sm font-bold ${chip}`}
       title={title}
       aria-label={`資料狀態：${label}${tier === "fresh" && age !== null ? `，${formatAge(age)}` : ""}`}
     >
       {isLoading || !result ? <Loader2 strokeWidth={1.75} className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+      {tier === "fresh" && !isLoading && result ? <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-300" aria-hidden="true" /> : null}
       <span className={isLoading || !result ? "hidden sm:inline" : ""}>{label}</span>
       {tier === "fresh" && age !== null && !isLoading ? <span className="tabular hidden font-medium sm:inline">{formatAge(age)}</span> : null}
     </span>
   );
 }
 
-/** JMA-style tab breadcrumb; the second tab is the destination picker. */
+/** The destination picker: one full-width control whose text lines up with the card text below. */
 function Breadcrumb({ selectedCountyName, onSelectCounty }: { selectedCountyName: string; onSelectCounty: (countyName: string) => void }) {
   return (
-    <div className="mb-3 flex items-stretch">
-      <button
-        type="button"
-        onClick={() => onSelectCounty("")}
-        className="relative z-10 flex min-h-touch items-center gap-2 rounded-l-control bg-brand pl-3 pr-4 text-base font-bold text-white"
-      >
-        <span className="h-5 w-1 bg-white" aria-hidden="true" />
-        全台
-      </button>
-      <span className="-ml-px w-4 bg-brand [clip-path:polygon(0_0,100%_50%,0_100%)]" aria-hidden="true" />
-      <div className="relative -ml-2 flex min-w-0 items-center rounded-r-control bg-band pl-5 pr-2">
-        <label htmlFor="county-select" className="sr-only">
-          今天要去哪裡？
-        </label>
+    <div className="mb-3">
+      <label htmlFor="county-select" className="sr-only">
+        今天要去哪裡？
+      </label>
+      <div className="relative flex items-center border border-rule bg-band">
         <select
           id="county-select"
           value={selectedCountyName}
           onChange={(event) => onSelectCounty(event.target.value)}
-          className="min-h-touch w-full min-w-[9rem] appearance-none border-0 bg-transparent py-2 pr-8 text-base font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="min-h-touch w-full appearance-none border-0 bg-transparent py-2 pl-4 pr-12 text-base font-bold text-ink focus-visible:outline-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
         >
-          <option value="">選擇縣市</option>
+          <option value="">全台｜選擇縣市</option>
           {REGIONS.map((region) => (
             <optgroup key={region} label={REGION_LABELS[region]}>
               {COUNTIES.filter((county) => county.region === region).map((county) => (
@@ -438,11 +433,8 @@ function Breadcrumb({ selectedCountyName, onSelectCounty }: { selectedCountyName
             </optgroup>
           ))}
         </select>
-        <ChevronDown strokeWidth={1.75} className="pointer-events-none absolute right-3 h-5 w-5 text-ink" aria-hidden="true" />
+        <ChevronDown strokeWidth={1.75} className="pointer-events-none absolute right-4 h-5 w-5 text-ink" aria-hidden="true" />
       </div>
-      <p className="ml-4 hidden items-center text-sm text-muted sm:flex" aria-hidden="true">
-        今天要去哪裡？
-      </p>
     </div>
   );
 }
@@ -450,7 +442,7 @@ function Breadcrumb({ selectedCountyName, onSelectCounty }: { selectedCountyName
 /** A JMA table title bar: brand colour, white text, 10px inset. */
 function TitleBar({ id, children, action }: { id?: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex min-h-9 items-center justify-between gap-3 bg-brand px-3 py-1 text-white">
+    <div className="flex min-h-9 items-center justify-between gap-3 bg-brand px-4 py-1 text-white">
       <h2 id={id} className="text-base font-bold">
         {children}
       </h2>
@@ -461,7 +453,7 @@ function TitleBar({ id, children, action }: { id?: string; children: ReactNode; 
 
 /** The light-blue second row that carries the update time. */
 function Band({ children }: { children: ReactNode }) {
-  return <div className="tabular border-t border-rule bg-band px-3 py-1 text-center text-sm">{children}</div>;
+  return <div className="tabular border-t border-rule bg-band px-4 py-1 text-center text-sm">{children}</div>;
 }
 
 const LEVEL_CELL: Record<"alarm" | "advisory", string> = {
@@ -499,27 +491,38 @@ function AnswerTable({
       : countyWarningPresentation(selectedCounty, viewState, selectedCounty?.countyName ?? (selectedCountyName || undefined));
   const showWarnings = selectedCounty && viewState !== "unavailable" ? selectedCounty.warnings : [];
   const headingParts = [answer.lead, answer.focal.length > 0 ? "focal" : undefined, answer.tail].filter(Boolean);
+  // Nothing chosen yet and data usable: the nationwide count is the one headline.
+  const nationalHeadline = !selectedCountyName && viewState === "current" && snapshot !== null;
+  // While the first load runs, hold the headline's footprint so the card does not jump when data arrives.
+  const nationalLoading = !selectedCountyName && state.status === "loading" && !result;
+  const compactTop = nationalHeadline || nationalLoading;
   const dataTime = viewState === "unavailable" ? undefined : warningDataTime(result);
 
   return (
     <article className="border border-rule bg-surface" aria-live="polite">
-      <div className="flex min-h-9 items-center bg-brand px-3 py-1 text-base font-bold text-white">
+      <div className="flex min-h-9 items-center bg-brand px-4 py-1 text-base font-bold text-white">
         {selectedCountyName || "全台"}的警特報（發布狀況）
       </div>
       <Band>{dataTime ? `${formatDateTime(dataTime)} 資料` : state.status === "loading" ? "正在讀取資料時間" : "資料時間未提供"}</Band>
 
       <div className="border-t border-rule px-4 py-4 lg:px-6">
-        <p className={`flex items-center gap-2 text-base font-bold ${TONE_TEXT[answer.tone]}`}>
-          <span className={`h-3 w-3 ${TONE_BAR[answer.tone]}`} aria-hidden="true" />
-          {answer.eyebrow}
-        </p>
+        {compactTop ? null : (
+          <p className={`flex items-center gap-2 text-base font-bold ${TONE_TEXT[answer.tone]}`}>
+            <span className={`h-3 w-3 ${TONE_BAR[answer.tone]}`} aria-hidden="true" />
+            {answer.eyebrow}
+          </p>
+        )}
         {/* The visual heading splits into sizes and phrases; the label keeps one clean sentence for assistive tech. */}
-        <h2 className="mt-2" aria-label={answerTitle(answer)}>
+        <h2 className={compactTop ? "sr-only" : "mt-2"} aria-label={answerTitle(answer)}>
           {headingParts.map((part, index) => (
             <Fragment key={part}>
               {index > 0 ? " " : null}
               {part === "focal" ? (
-                <span className={`block text-4xl font-black leading-tight tracking-tight lg:text-5xl ${TONE_FOCAL[answer.tone]}`}>
+                <span
+                  className={`block leading-tight tracking-tight ${
+                    answer.tone === "calm" || (state.status === "loading" && !result) ? "text-2xl font-bold lg:text-3xl" : "text-4xl font-black lg:text-5xl"
+                  } ${TONE_FOCAL[answer.tone]}`}
+                >
                   {/* Each segment is an unbreakable phrase; lines may only break between them. */}
                   {answer.focal.map((segment) => (
                     <span key={segment} className="inline-block">
@@ -533,7 +536,8 @@ function AnswerTable({
             </Fragment>
           ))}
         </h2>
-        {!selectedCountyName ? <NationalFigure result={result} snapshot={snapshot} viewState={viewState} /> : null}
+        {!selectedCountyName ? <NationalFigure result={result} snapshot={snapshot} viewState={viewState} headline={compactTop} /> : null}
+        {nationalLoading ? <div className="mt-3 h-6" aria-hidden="true" /> : null}
         <DataAgeNote
           result={result}
           viewState={viewState}
@@ -541,14 +545,14 @@ function AnswerTable({
           showsWarnings={selectedCountyName ? showWarnings.length > 0 : (snapshot?.national.activeWarningCountyCount ?? 0) > 0}
           endedCount={endedCount}
         />
-        <p className="mt-2 max-w-2xl text-base text-muted">{answer.detail}</p>
-        {!result && state.status === "loading" ? <LoadingState withCounty={Boolean(selectedCountyName)} /> : null}
+        <p className="mt-2 max-w-2xl text-base text-muted">{nationalHeadline ? "選縣市，看你要去的地方。" : answer.detail}</p>
+        {!result && state.status === "loading" && !nationalLoading ? <LoadingState withCounty={Boolean(selectedCountyName)} /> : null}
       </div>
 
       {/* Level column + content, as in the JMA per-area table. */}
       {showWarnings.map((warning) => (
-        <div key={`${warning.phenomena}-${warning.startTime}`} className="grid grid-cols-[5.5rem_minmax(0,1fr)] border-t border-rule sm:grid-cols-[8rem_minmax(0,1fr)]">
-          <div className={`flex items-center justify-center px-2 text-base font-bold ${LEVEL_CELL[warningTone(warning)]}`}>
+        <div key={`${warning.phenomena}-${warning.startTime}`} className="border-t border-rule pt-3 sm:grid sm:grid-cols-[8rem_minmax(0,1fr)] sm:pt-0">
+          <div className={`ml-4 w-fit px-2 text-sm font-bold sm:m-0 sm:flex sm:w-auto sm:items-center sm:justify-center sm:text-base ${LEVEL_CELL[warningTone(warning)]}`}>
             {warning.significance}
           </div>
           <div className="px-4 py-2">
@@ -558,8 +562,7 @@ function AnswerTable({
                 {warning.significance}
               </span>
               <span className="tabular text-sm text-muted">
-                {warning.startTime ? formatDateTime(warning.startTime) : "開始未提供"}
-                {warning.endTime ? ` 至 ${formatDateTime(warning.endTime)}` : " 起，結束以官方公告為準"}
+                {formatValidityRange(warning, now)}
               </span>
             </p>
             <p className="text-base">
@@ -584,7 +587,7 @@ function AnswerTable({
           href={officialWarningUrl(showWarnings[0])}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex min-h-touch items-center justify-center gap-2 rounded-control bg-brand px-5 text-base font-bold text-white transition hover:opacity-90"
+          className="inline-flex min-h-touch items-center justify-center gap-2 rounded-control border border-accent bg-transparent px-5 text-base font-bold text-accent transition hover:bg-accent-soft"
         >
           到 CWA 官方頁確認
           <ExternalLink strokeWidth={1.75} className="h-5 w-5" aria-hidden="true" />
@@ -600,15 +603,17 @@ function NationalFigure({
   result,
   snapshot,
   viewState,
+  headline,
 }: {
   result: RiskDashboardLoadResult | null;
   snapshot: RiskSnapshot | null;
   viewState: WarningViewState;
+  headline: boolean;
 }) {
   if (!snapshot || viewState === "unavailable") {
     // Rendered with interim text so the block keeps its height while loading.
     return (
-      <p className="mt-4 text-xl font-bold text-muted">
+      <p className={`text-xl font-bold text-muted ${headline ? "flex min-h-[2.75rem] items-center" : "mt-4"}`}>
         {!result ? "正在讀取全台警特報" : "全台狀態待確認，請以 CWA 官方頁為準"}
       </p>
     );
@@ -616,9 +621,9 @@ function NationalFigure({
   const statuses = snapshot.counties.map((county) => countyMapStatus(county, viewState));
   const tone: Tone = statuses.includes("alarm") ? "alarm" : statuses.includes("advisory") ? "advisory" : "calm";
   return (
-    <p className="tabular mt-4">
-      <span className={`text-4xl font-black lg:text-5xl ${TONE_FOCAL[tone]}`}>{snapshot.national.activeWarningCountyCount}</span>
-      <span className="ml-2 text-xl font-bold">/ {COUNTIES.length} 縣市列有警特報</span>
+    <p className={`tabular ${headline ? "" : "mt-4"}`}>
+      <span className={`text-3xl font-black lg:text-5xl ${TONE_FOCAL[tone]}`}>{snapshot.national.activeWarningCountyCount}</span>
+      <span className="ml-2 text-xl font-bold">/ {COUNTIES.length} 縣市有警特報</span>
     </p>
   );
 }
@@ -686,19 +691,22 @@ function WarningTimes({ result, isLoading }: { result: RiskDashboardLoadResult |
 
 function CountyObservations({ county }: { county: CountyRisk }) {
   const items = [
-    { label: "1 小時雨量", value: formatMetric(county.metrics.maxPast1h, "mm") },
-    { label: "24 小時雨量", value: formatMetric(county.metrics.maxPast24h, "mm") },
-    { label: "最大陣風", value: formatMetric(county.metrics.maxGustSpeed, "m/s") },
-    { label: "最高溫", value: formatMetric(county.metrics.maxTemperature, "°C") },
+    { label: "1 小時雨量", value: county.metrics.maxPast1h, unit: "mm" },
+    { label: "24 小時雨量", value: county.metrics.maxPast24h, unit: "mm" },
+    { label: "最大陣風", value: county.metrics.maxGustSpeed, unit: "m/s" },
+    { label: "最高溫", value: county.metrics.maxTemperature, unit: "°C" },
   ];
   return (
     <div className="border-t border-rule">
-      <p className="bg-band px-3 py-1 text-center text-sm">{county.countyName}測站最大值（觀測脈絡，不是官方判定）</p>
+      <p className="bg-band px-4 py-1 text-center text-sm">{county.countyName}測站最大值（觀測脈絡，不是官方判定）</p>
       <dl className="grid grid-cols-2 border-t border-rule sm:grid-cols-4">
         {items.map((item, index) => (
-          <div key={item.label} className={`px-4 py-3 text-center ${index > 0 ? "border-l border-rule" : ""} ${index >= 2 ? "border-t border-rule sm:border-t-0" : ""} ${index === 2 ? "border-l-0 sm:border-l" : ""}`}>
+          <div key={item.label} className={`px-4 py-3 ${["", "border-l border-rule", "sm:border-l sm:border-rule", "border-l border-rule"][index]} ${index >= 2 ? "border-t border-rule sm:border-t-0" : ""}`}>
             <dt className="text-sm text-muted">{item.label}</dt>
-            <dd className="tabular text-xl font-bold">{item.value}</dd>
+            <dd className="tabular flex items-baseline gap-1">
+              <span className="text-xl font-bold">{formatNumber(item.value)}</span>
+              {item.value === undefined ? null : <span className="text-sm text-muted">{item.unit}</span>}
+            </dd>
           </div>
         ))}
       </dl>
@@ -742,33 +750,41 @@ function NationalTable({
   return (
     <section aria-labelledby="national-title" className="border border-rule bg-surface">
       <TitleBar id="national-title">全台縣市警特報（各縣市）</TitleBar>
-      <Band>色塊：紅＝警報、橙＝特報；灰＝未列。點縣市名稱可切換目的地。</Band>
+      <Band>色塊：紅＝警報、橙＝特報；空白＝未列。點縣市名稱可切換目的地。</Band>
       <div className="overflow-x-auto">
         <table className="w-full table-fixed border-collapse text-center sm:min-w-[34rem]">
+          <thead>
+            <tr className="bg-band">
+              <th scope="col" className="w-[32%] border-t-2 border-rule px-3 py-2 text-left text-sm font-normal text-muted min-[360px]:px-4 sm:w-[30%]">
+                縣市
+              </th>
+              {HAZARD_COLUMNS.map((column) => (
+                <th key={column.key} scope="col" className="border-l border-t-2 border-rule px-0 py-2 text-xs font-normal min-[360px]:text-sm">
+                  {column.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
           {REGIONS.map((region) => (
             <tbody key={region}>
-              <tr className="bg-band">
-                <th scope="col" className="w-[28%] border-t-2 border-rule px-1 py-2 text-base font-bold sm:w-[30%] sm:px-2">
+              <tr className="border-t border-line bg-band/60">
+                <th scope="colgroup" colSpan={HAZARD_COLUMNS.length + 1} className="px-4 py-1 text-left text-sm font-bold">
                   {REGION_LABELS[region]}
                 </th>
-                {HAZARD_COLUMNS.map((column) => (
-                  <th key={column.key} scope="col" className="border-l border-t-2 border-rule px-0 py-2 text-[13px] font-normal sm:px-1 sm:text-sm">
-                    {column.label}
-                  </th>
-                ))}
               </tr>
               {counties
                 .filter((county) => county.region === region)
                 .map((county) => (
-                  <tr key={county.countyName} className="border-t border-rule">
+                  <tr key={county.countyName} className="border-t border-line">
                     <th scope="row" className={`p-0 font-normal ${county.countyName === selectedCountyName ? "bg-accent-soft" : ""}`}>
                       <button
                         type="button"
                         aria-pressed={county.countyName === selectedCountyName}
                         onClick={() => selectAndReveal(county.countyName)}
-                        className="min-h-touch w-full px-1 text-base underline underline-offset-4 sm:px-2 lg:min-h-9"
+                        className="flex min-h-touch w-full items-center justify-between gap-1 px-3 text-left text-base font-medium hover:bg-accent-soft min-[360px]:px-4 lg:min-h-9"
                       >
                         {county.countyName}
+                        <ChevronRight strokeWidth={1.75} className="hidden h-4 w-4 shrink-0 text-muted min-[360px]:block" aria-hidden="true" />
                       </button>
                     </th>
                     {HAZARD_COLUMNS.map((column) => {
@@ -776,7 +792,7 @@ function NationalTable({
                       return (
                         <td
                           key={column.key}
-                          className={`border-l border-rule text-sm font-bold ${level ? LEVEL_CELL[level] : "bg-none text-muted"}`}
+                          className={`border-l border-line text-sm font-bold ${level ? LEVEL_CELL[level] : conclusive ? "bg-transparent text-muted" : "bg-none text-muted"}`}
                           style={!level && !conclusive ? HATCH_STYLE : undefined}
                         >
                           {level === "alarm" ? "警" : level === "advisory" ? "特" : conclusive ? "" : "---"}
@@ -839,7 +855,7 @@ function MapPanel({
           describe={describe}
         />
       </div>
-      <ul className="grid gap-2 border-t border-rule px-3 py-3" aria-label="地圖圖例">
+      <ul className="grid gap-2 border-t border-rule px-4 py-3" aria-label="地圖圖例">
         {counts.map((item) => (
           <li key={item.status} className="flex items-center gap-2 text-sm">
             <span
@@ -853,7 +869,7 @@ function MapPanel({
           </li>
         ))}
       </ul>
-      {viewState !== "current" ? <p className="border-t border-rule px-3 py-2 text-sm text-muted">斜線表示資料尚未確認或超過 24 小時。</p> : null}
+      {viewState !== "current" ? <p className="border-t border-rule px-4 py-2 text-sm text-muted">斜線表示資料尚未確認或超過 24 小時。</p> : null}
     </section>
   );
 }
@@ -879,7 +895,7 @@ function LoadingState({ withCounty }: { withCounty: boolean }) {
 function FatalState({ error, sources, onRetry }: { error: string; sources: SourceStatus[]; onRetry: () => void }) {
   return (
     <section className="border border-rule bg-surface" aria-live="assertive">
-      <div className="flex min-h-9 items-center gap-2 bg-alarm px-3 py-1 text-on-alarm">
+      <div className="flex min-h-9 items-center gap-2 bg-alarm px-4 py-1 text-on-alarm">
         <AlertTriangle strokeWidth={1.75} className="h-5 w-5" aria-hidden="true" />
         <h2 className="text-base font-bold">目前無法確認官方警特報</h2>
       </div>
@@ -987,11 +1003,15 @@ function WarningSection({
   warningState,
   warningStatus,
   selectedCountyName,
+  now,
+  onSelectCounty,
 }: {
   warnings: WeatherWarning[];
   warningState: WarningViewState;
   warningStatus?: RiskDashboardLoadResult["warnings"];
   selectedCountyName: string;
+  now: number;
+  onSelectCounty: (countyName: string) => void;
 }) {
   const groups = useMemo(() => groupWarnings(warnings), [warnings]);
 
@@ -1016,61 +1036,112 @@ function WarningSection({
           <Notice tone="calm">截至資料時間，這份 CWA 縣市警特報資料未列出仍有效的警示。這不是對其他災害或行程安全的保證。</Notice>
         )
       ) : (
-        groups.map((group) => <WarningGroupRows key={group.key} group={group} selectedCountyName={selectedCountyName} />)
+        groups.map((group) => (
+          <WarningGroupRows key={group.key} group={group} selectedCountyName={selectedCountyName} now={now} onSelectCounty={onSelectCounty} />
+        ))
       )}
     </section>
   );
 }
 
-function WarningGroupRows({ group, selectedCountyName }: { group: WarningGroup; selectedCountyName: string }) {
-  const counties = [...new Set(group.warnings.map((warning) => warning.countyName))];
-  const ordered = [...group.warnings].sort(
-    (a, b) => Number(b.countyName === selectedCountyName) - Number(a.countyName === selectedCountyName),
+/** Counties that share the same note and validity window, listed once as tappable chips. */
+interface WarningBlock {
+  key: string;
+  note: string;
+  validity: string;
+  counties: string[];
+}
+
+function buildBlocks(group: WarningGroup, selectedCountyName: string, now: number): WarningBlock[] {
+  const blocks = new Map<string, WarningBlock>();
+  for (const warning of group.warnings) {
+    const note = warning.affectedAreas.length > 0 ? `影響範圍：${warning.affectedAreas.join("、")}` : "細部影響範圍以 CWA 公告為準";
+    const validity = formatValidityRange(warning, now);
+    const key = `${note}|${validity}`;
+    const block = blocks.get(key) ?? { key, note, validity, counties: [] };
+    if (!block.counties.includes(warning.countyName)) block.counties.push(warning.countyName);
+    blocks.set(key, block);
+  }
+  const list = [...blocks.values()];
+  // The selected county leads its chip list, and its block leads the group.
+  for (const block of list) block.counties.sort((a, b) => Number(b === selectedCountyName) - Number(a === selectedCountyName));
+  return list.sort(
+    (a, b) =>
+      Number(b.counties.includes(selectedCountyName)) - Number(a.counties.includes(selectedCountyName)) ||
+      b.counties.length - a.counties.length,
   );
+}
+
+function WarningGroupRows({
+  group,
+  selectedCountyName,
+  now,
+  onSelectCounty,
+}: {
+  group: WarningGroup;
+  selectedCountyName: string;
+  now: number;
+  onSelectCounty: (countyName: string) => void;
+}) {
+  const counties = [...new Set(group.warnings.map((warning) => warning.countyName))];
+  const blocks = buildBlocks(group, selectedCountyName, now);
+  const selectAndReveal = (countyName: string) => {
+    onSelectCounty(countyName);
+    document.getElementById("county-focus")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
 
   return (
     <article className="border-t-2 border-rule">
-      <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] sm:grid-cols-[8rem_minmax(0,1fr)]">
-        <div className={`flex items-center justify-center px-2 text-base font-bold ${LEVEL_CELL[group.tone]}`}>
-          {group.tone === "alarm" ? "警報" : "特報"}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-band px-4 py-2">
-          <div className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-band px-4 py-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className={`px-2 text-sm font-bold ${LEVEL_CELL[group.tone]}`}>{group.tone === "alarm" ? "警報" : "特報"}</span>
             <h3 className="text-lg font-bold">{group.title}</h3>
-            <p className="tabular text-sm text-muted">
-              {counties.length === COUNTIES.length
-                ? `全台 ${counties.length} 個縣市`
-                : counties.length > 8
-                  ? `${counties.length} 個縣市`
-                  : `${counties.length} 個縣市：${counties.join("、")}`}
-            </p>
           </div>
-          <a
-            href={officialWarningUrl(group.warnings[0])}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-h-touch items-center gap-2 rounded-control border border-rule bg-surface px-3 text-sm font-bold text-accent"
-          >
-            官方詳情 <ExternalLink strokeWidth={1.75} className="h-4 w-4" aria-hidden="true" />
-          </a>
+          <p className="tabular mt-1 text-sm text-muted">
+            {counties.length === COUNTIES.length
+              ? `全台 ${counties.length} 個縣市`
+              : counties.length > 8
+                ? `${counties.length} 個縣市`
+                : `${counties.length} 個縣市：${counties.join("、")}`}
+          </p>
         </div>
+        <a
+          href={officialWarningUrl(group.warnings[0])}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex min-h-touch items-center gap-2 rounded-control border border-rule bg-surface px-3 text-sm font-bold text-accent"
+        >
+          官方詳情 <ExternalLink strokeWidth={1.75} className="h-4 w-4" aria-hidden="true" />
+        </a>
       </div>
       <p className="border-t border-rule px-4 py-2 text-base">
         <span className="font-bold">本站整理：</span>
         {actionForWarning(group.warnings[0])}
       </p>
-      {ordered.map((warning) => (
-        <div
-          key={`${warning.countyName}-${warning.startTime}`}
-          className={`grid grid-cols-[5.5rem_minmax(0,1fr)] border-t border-rule sm:grid-cols-[8rem_minmax(0,1fr)_16rem] ${
-            warning.countyName === selectedCountyName ? "bg-accent-soft" : ""
-          }`}
-        >
-          <div className="flex items-center justify-center border-r border-rule px-2 py-2 text-base font-bold">{warning.countyName}</div>
-          <p className="px-4 py-2 text-base">
-            {warning.affectedAreas.length > 0 ? `影響範圍：${warning.affectedAreas.join("、")}` : "細部影響範圍以 CWA 公告為準"}
-          </p>
-          <p className="tabular col-start-2 px-4 pb-2 text-sm text-muted sm:col-start-3 sm:border-l sm:border-rule sm:py-2">{formatValidity(warning)}</p>
+      {blocks.map((block) => (
+        <div key={block.key} className="border-t border-rule px-4 py-3">
+          <p className="text-base">{block.note}</p>
+          <p className="tabular text-sm text-muted">{block.validity}</p>
+          <ul className="mt-3 flex flex-wrap gap-2" aria-label={`${group.title}：${block.counties.length} 個縣市，點選切換目的地`}>
+            {block.counties.map((countyName) => {
+              const selected = countyName === selectedCountyName;
+              return (
+                <li key={countyName}>
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => selectAndReveal(countyName)}
+                    className={`min-h-touch rounded-control border px-3 text-base font-medium ${
+                      selected ? "border-accent bg-accent font-bold text-accent-ink" : "border-rule bg-surface hover:bg-accent-soft"
+                    }`}
+                  >
+                    {countyName}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       ))}
     </article>
@@ -1080,44 +1151,46 @@ function WarningGroupRows({ group, selectedCountyName }: { group: WarningGroup; 
 function ObservationSection({ snapshot, result }: { snapshot: RiskSnapshot; result: RiskDashboardLoadResult | null }) {
   const { rainfall, wind, temperature, earthquake, typhoon } = snapshot.sections;
   const rows = [
-    { label: "1 小時最大雨量", item: rainfall.maxPast1h, unit: "mm", source: "rainfall" as const },
-    { label: "24 小時最大雨量", item: rainfall.maxPast24h, unit: "mm", source: "rainfall" as const },
+    { label: "1 小時雨量", item: rainfall.maxPast1h, unit: "mm", source: "rainfall" as const },
+    { label: "24 小時雨量", item: rainfall.maxPast24h, unit: "mm", source: "rainfall" as const },
     { label: "最大陣風", item: wind.maxGust, unit: "m/s", source: "weather" as const },
     { label: "最高溫", item: temperature.hottest, unit: "°C", source: "weather" as const },
   ];
 
   return (
     <section aria-labelledby="observation-title" className="border border-rule bg-surface">
-      <TitleBar id="observation-title">全台測站觀測（觀測脈絡，不是官方判定）</TitleBar>
+      <TitleBar id="observation-title">全台測站最大值（觀測脈絡，不是官方判定）</TitleBar>
       <Band>自動測站的當下數值，只是出門前的脈絡；不等於官方判定。</Band>
       <table className="w-full border-collapse text-left">
         <tbody>
           {rows.map((row) => (
             <tr key={row.label} className="border-t border-rule">
-              <th scope="row" className="w-[30%] bg-band/40 px-3 py-2 text-base font-normal">
+              <th scope="row" className="whitespace-nowrap bg-band/40 px-4 py-2 align-top text-base font-normal">
                 {row.label}
               </th>
-              <td className="border-l border-rule px-3 py-2">
-                <span className="tabular text-xl font-bold">{row.item ? formatNumber(row.item.value) : "--"}</span>
-                <span className="ml-1 text-sm text-muted">{row.item ? row.unit : "無資料"}</span>
-                <span className="ml-3 text-base">{row.item ? `${row.item.countyName} ${row.item.stationName}` : "測站未回傳"}</span>
-                <span className="tabular block text-[13px] text-muted sm:text-xs">{sourceSummary(result, row.source)}</span>
+              <td className="border-l border-rule px-4 py-2">
+                <span className="tabular flex items-baseline gap-1">
+                  <span className="text-xl font-bold">{row.item ? formatNumber(row.item.value) : "--"}</span>
+                  <span className="text-sm text-muted">{row.item ? row.unit : "無資料"}</span>
+                </span>
+                <span className="block text-base">{row.item ? `${row.item.countyName} ${row.item.stationName}` : "測站未回傳"}</span>
+                <span className="tabular block text-xs text-muted">{sourceSummary(result, row.source)}</span>
               </td>
             </tr>
           ))}
-          <tr className="border-t-2 border-rule">
-            <th scope="row" className="bg-band/40 px-3 py-2 text-base font-normal">
+          <tr className="border-t border-rule">
+            <th scope="row" className="whitespace-nowrap bg-band/40 px-4 py-2 align-top text-base font-normal">
               區域熱帶氣旋
             </th>
-            <td className="border-l border-rule px-3 py-2 text-base">
+            <td className="border-l border-rule px-4 py-2 text-base">
               {typhoon.signal ? `${typhoon.signal.localName ?? typhoon.signal.name ?? "未命名"}（西北太平洋與南海路徑資料；不是臺灣颱風警報）` : "資料未列活動中熱帶氣旋"}
             </td>
           </tr>
           <tr className="border-t border-rule">
-            <th scope="row" className="bg-band/40 px-3 py-2 text-base font-normal">
-              最近顯著有感地震
+            <th scope="row" className="whitespace-nowrap bg-band/40 px-4 py-2 align-top text-base font-normal">
+              近期有感地震
             </th>
-            <td className="tabular border-l border-rule px-3 py-2 text-base">
+            <td className="tabular border-l border-rule px-4 py-2 text-base">
               {earthquake.signal?.occurredAt
                 ? `${formatDateTime(earthquake.signal.occurredAt)}${earthquake.signal.magnitude ? `，規模 ${formatNumber(earthquake.signal.magnitude)}` : ""}`
                 : "無資料"}
@@ -1166,19 +1239,36 @@ function SourceList({ sources }: { sources: SourceStatus[] }) {
               {source.error ? <p className="mt-1 break-words text-sm text-alarm-ink">即時來源：{source.error}</p> : null}
             </div>
             <div className="flex shrink-0 items-start gap-3 sm:text-right">
-              <p className="tabular text-[13px] text-muted sm:text-xs">
+              <p className="tabular text-sm text-muted sm:text-xs">
                 來源時間：{source.updatedAt ? formatDateTime(source.updatedAt) : "未提供"}
                 <br />
                 {source.provenance === "cache"
                   ? `快取建立：${source.cacheGeneratedAt ? formatDateTime(source.cacheGeneratedAt) : "未提供"}`
                   : `本站取得：${source.fetchedAt ? formatDateTime(source.fetchedAt) : "未提供"}`}
               </p>
-              <span className={`rounded-control px-2 py-1 text-sm font-bold ${TONE_CHIP[status.tone]}`}>{status.label}</span>
+              <SourceChip tone={status.tone} label={status.label} />
             </div>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** Source status: green for healthy, yellow (distinct from the warning orange) for stale, each with an icon. */
+function SourceChip({ tone, label }: { tone: Tone; label: string }) {
+  const style =
+    tone === "accent"
+      ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+      : tone === "advisory"
+        ? "bg-yellow-100 text-yellow-900 dark:bg-yellow-950 dark:text-yellow-200"
+        : TONE_CHIP[tone];
+  const Icon = tone === "accent" ? CheckCircle2 : tone === "advisory" ? Clock3 : AlertTriangle;
+  return (
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-control px-2 py-1 text-sm font-bold ${style}`}>
+      <Icon strokeWidth={1.75} className="h-4 w-4" aria-hidden="true" />
+      {label}
+    </span>
   );
 }
 

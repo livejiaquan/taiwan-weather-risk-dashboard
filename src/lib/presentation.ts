@@ -207,6 +207,17 @@ export function formatValidity(warning: WeatherWarning): string {
   return warning.endTime ? `${start}，結束 ${formatDateTime(warning.endTime)}` : start;
 }
 
+/** Compact validity for a list: "04:26 – 23:00" today, "12/19 04:26 – 12/20 23:00" across days. */
+export function formatValidityRange(warning: WeatherWarning, now: number): string {
+  if (!warning.startTime) return warning.endTime ? `開始時間未提供，${formatClock(warning.endTime, now)} 結束` : "開始時間未提供";
+  const start = formatClock(warning.startTime, now);
+  if (!warning.endTime) return `${start} 起，結束以官方公告為準`;
+  const end = formatClock(warning.endTime, now);
+  // Drop the end's date when it is the same Taipei day as the start.
+  const sameDay = TAIPEI_DATE.format(new Date(warning.startTime)) === TAIPEI_DATE.format(new Date(warning.endTime));
+  return `${start} – ${sameDay ? end.replace(/^\d{2}\/\d{2} /, "") : end}`;
+}
+
 export function formatMetric(value: number | undefined, unit: string): string {
   return value === undefined ? "--" : `${formatNumber(value)} ${unit}`;
 }
