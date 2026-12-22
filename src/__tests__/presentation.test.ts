@@ -6,7 +6,10 @@ import {
   dataTimeLabel,
   minutesSince,
   officialWarningUrl,
+  formatDateTime,
+  formatShortDateTime,
   snapshotEffectiveAt,
+  sourceDifference,
   sourceDisplay,
   sourceProblems,
   warningTimeLine,
@@ -222,5 +225,38 @@ describe("source problems and the answer card's time line", () => {
       warnings: { coverage: "unavailable", currentness: "unknown", fetchedAt: "2026-12-22T15:35:00+08:00" },
     };
     expect(warningTimeLine(unavailable, NOW)).toEqual({ official: "官方發布時間未提供", retrieval: "最近嘗試 15:35", age: null, tier: null });
+  });
+
+  it("labels a quiet earthquake feed neutrally", () => {
+    const quiet = source("earthquake", { updatedAt: "2026-10-02T03:10:00+08:00", quiet: true });
+    expect(sourceDisplay(quiet)).toEqual({ label: "無新報告", tone: "calm" });
+    expect(sourceProblems(load([...healthy.filter((item) => item.key !== "earthquake"), quiet]), NOW)).toEqual([]);
+  });
+
+  it("notes an observation source only where it differs from the page's own retrieval", () => {
+    const live = load([...healthy]);
+    expect(sourceDifference(live, "rainfall", NOW)).toBeNull();
+
+    const stale = load([source("warnings"), source("rainfall", { updatedAt: "2026-12-22T11:00:00+08:00", stale: true })]);
+    expect(sourceDifference(stale, "rainfall", NOW)).toBe("測站資料停在 11:00，可能不是最新");
+
+    const filled = load([source("warnings"), source("rainfall", { status: "error", provenance: "cache", cacheGeneratedAt: "2026-12-22T14:00:00+08:00" })]);
+    expect(sourceDifference(filled, "rainfall", NOW)).toBe("即時取不到，改用 14:00 的快照");
+
+    const missing = load([source("warnings"), source("rainfall", { status: "error", provenance: "none", updatedAt: undefined, stale: true })]);
+    expect(sourceDifference(missing, "rainfall", NOW)).toBe("這次沒有取得這個來源");
+
+    // A whole-page snapshot: rows from the same snapshot need no note; a live row says so.
+    const snapshotSource = { provenance: "cache" as const, cacheGeneratedAt: "2026-12-22T14:00:00+08:00" };
+    const cachedPage = load([source("warnings", snapshotSource), source("rainfall", snapshotSource), source("weather")], "cached");
+    expect(sourceDifference(cachedPage, "rainfall", NOW)).toBeNull();
+    expect(sourceDifference(cachedPage, "weather", NOW)).toBe("直接取得 15:35");
+  });
+
+  it("drops the year only within the current year", () => {
+    expect(formatShortDateTime("2026-12-22T15:35:00+08:00", NOW)).toBe("15:35");
+    expect(formatShortDateTime("2026-10-02T03:10:00+08:00", NOW)).toBe("10/02 03:10");
+    expect(formatShortDateTime("2025-10-02T03:10:00+08:00", NOW)).toBe(formatDateTime("2025-10-02T03:10:00+08:00"));
+    expect(formatShortDateTime("2025-10-02T03:10:00+08:00", NOW)).toContain("2025");
   });
 });

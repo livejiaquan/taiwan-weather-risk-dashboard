@@ -29,8 +29,9 @@ export interface SourceStatus {
   cacheGeneratedAt?: string;
   stale: boolean;
   /**
-   * Old on purpose rather than broken: the tropical-cyclone feed loaded fine but
-   * has no fix within its freshness window, i.e. CWA is not tracking a storm now.
+   * Old on purpose rather than broken: a well-formed event feed with no recent
+   * event — the tropical-cyclone feed with no fix in 12 hours, or the significant
+   * earthquake feed whose latest quake is older than 30 days.
    */
   quiet?: boolean;
   error?: string;
@@ -558,9 +559,10 @@ function isSourcePayloadStale(key: CwaSourceKey, updatedAt: string | undefined, 
 }
 
 /**
- * Staleness of a loaded payload. The tropical-cyclone feed keeps the last storm's
- * track long after it ends, so an old (or missing) fix in a well-formed feed means
- * "no storm being tracked" and is reported as quiet, not stale.
+ * Staleness of a loaded payload. Event feeds keep their last event long after it
+ * ends: the tropical-cyclone feed its last storm's track, the significant
+ * earthquake feed its last quake. An old event in a well-formed feed therefore
+ * means "nothing recent" and is reported as quiet, not stale.
  */
 function sourceFreshness(
   key: CwaSourceKey,
@@ -569,16 +571,29 @@ function sourceFreshness(
   now: Date,
 ): Pick<SourceStatus, "stale" | "quiet"> {
   const stale = isSourcePayloadStale(key, updatedAt, now);
-  if (key !== "typhoon" || !stale || !hasTyphoonDataset(payload)) return { stale };
-  if (updatedAt === undefined) return { stale: false, quiet: true };
-  const timestamp = Date.parse(updatedAt);
-  // Only a past fix is "quiet"; an unparseable or future time stays an anomaly.
-  return Number.isFinite(timestamp) && timestamp < now.getTime() ? { stale: false, quiet: true } : { stale };
+  if (!stale) return { stale };
+  if (key === "typhoon" && hasObject(payload, "Dataset")) {
+    // A well-formed cyclone feed may list no storm at all.
+    if (updatedAt === undefined) return { stale: false, quiet: true };
+    return isPast(updatedAt, now) ? { stale: false, quiet: true } : { stale };
+  }
+  if (key === "earthquake" && hasObject(payload, "Earthquake")) {
+    // The earthquake feed always carries its latest quake, so a missing time is a format problem.
+    return updatedAt !== undefined && isPast(updatedAt, now) ? { stale: false, quiet: true } : { stale };
+  }
+  return { stale };
 }
 
-function hasTyphoonDataset(payload: unknown): boolean {
-  const dataset = (payload as { cwaopendata?: { Dataset?: unknown } } | null)?.cwaopendata?.Dataset;
-  return typeof dataset === "object" && dataset !== null;
+/** Whether `cwaopendata[field]` is an object, i.e. the feed has its expected shape. */
+function hasObject(payload: unknown, field: "Dataset" | "Earthquake"): boolean {
+  const value = (payload as { cwaopendata?: Record<string, unknown> } | null)?.cwaopendata?.[field];
+  return typeof value === "object" && value !== null;
+}
+
+/** Only a parseable past time can be "quiet"; an unparseable or future time stays an anomaly. */
+function isPast(value: string, now: Date): boolean {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) && timestamp < now.getTime();
 }
 
 function isCurrentCache(generatedAt: string, now: Date): boolean {

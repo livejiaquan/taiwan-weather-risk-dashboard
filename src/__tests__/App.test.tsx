@@ -608,6 +608,35 @@ describe("App trust-first warning contract", () => {
       expect(screen.queryByText("來源偏舊")).not.toBeInTheDocument();
     });
 
+    it("prints observation retrieval only where it differs, and dates an old quake neutrally", async () => {
+      const result = makeCurrentResult();
+      result.snapshot = buildRiskSnapshot({
+        generatedAt: GENERATED_AT,
+        warnings: [],
+        rainfallStations: [],
+        weatherStations: [],
+        earthquake: { occurredAt: "2026-03-02T03:10:00+08:00", magnitude: 5, countyIntensities: [] },
+        typhoon: null,
+      });
+      result.sources = result.sources.map((source) =>
+        source.key === "earthquake"
+          ? { ...source, updatedAt: "2026-03-02T03:10:00+08:00", quiet: true }
+          : source.key === "weather"
+            ? { ...source, updatedAt: "2026-05-29T20:00:00+08:00", stale: true }
+            : source,
+      );
+      arrangeResult(result);
+
+      render(<App />);
+
+      const table = within((await screen.findByRole("heading", { name: /全台測站最大值/ })).closest("section")!);
+      expect(table.queryByText(/直接取得/)).not.toBeInTheDocument();
+      // Only the stale weather source gets a note, once per row it feeds.
+      expect(table.getAllByText("測站資料停在 05/29 20:00，可能不是最新")).toHaveLength(2);
+      expect(table.getByText("近期沒有新的顯著有感地震（最後一筆：03/02 03:10，規模 5）")).toBeInTheDocument();
+      expect(screen.getByText("無新報告")).toBeInTheDocument();
+    });
+
     it("names a failed source and the section it affects", async () => {
       const result = makeCurrentResult();
       result.sources = result.sources.map((source) =>

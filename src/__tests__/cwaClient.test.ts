@@ -1241,3 +1241,50 @@ describe("tropical-cyclone feed freshness", () => {
     expect(typhoon?.quiet).toBe(true);
   });
 });
+
+describe("significant earthquake feed freshness", () => {
+  const NOW = "2026-05-30T00:30:00+08:00";
+
+  async function loadWithEarthquake(earthquakePayload: unknown) {
+    const fetcher = async (url: string) => {
+      const body = url.includes("E-A0015-005")
+        ? earthquakePayload
+        : url.includes("W-C0034-005")
+          ? { cwaopendata: { Dataset: { TropicalCyclones: null } } }
+          : validPayloadFor(url);
+      return new Response(JSON.stringify(body), { status: 200 });
+    };
+    const result = await loadRiskDashboardData({ fetcher, now: () => new Date(NOW), cacheUrl: null });
+    return { result, earthquake: result.sources.find((source) => source.key === "earthquake")! };
+  }
+  const quake = (OriginTime?: string) => ({ cwaopendata: { Earthquake: { OriginTime, Magnitude: { MagnitudeValue: 5.0 } } } });
+
+  it("treats a last significant quake older than 30 days as quiet, not stale", async () => {
+    const { result, earthquake } = await loadWithEarthquake(quake("2026-03-02T03:10:00+08:00"));
+
+    expect(earthquake.updatedAt).toBe("2026-03-02T03:10:00+08:00");
+    expect(earthquake.stale).toBe(false);
+    expect(earthquake.quiet).toBe(true);
+    expect(result.degraded).toBe(false);
+  });
+
+  it("keeps a quake within 30 days as an ordinary current source", async () => {
+    const { earthquake } = await loadWithEarthquake(quake("2026-05-29T17:23:00+08:00"));
+
+    expect(earthquake.stale).toBe(false);
+    expect(earthquake.quiet).toBeUndefined();
+  });
+
+  it("still flags a feed without a quake record, without a time, or dated in the future as stale", async () => {
+    for (const payload of [
+      { cwaopendata: { dataset: { Station: [] } } },
+      quake(undefined),
+      quake("2026-05-30T06:00:00+08:00"),
+    ]) {
+      const { result, earthquake } = await loadWithEarthquake(payload);
+      expect(earthquake.stale).toBe(true);
+      expect(earthquake.quiet).toBeUndefined();
+      expect(result.degraded).toBe(true);
+    }
+  });
+});

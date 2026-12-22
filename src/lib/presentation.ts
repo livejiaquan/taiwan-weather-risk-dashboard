@@ -164,8 +164,10 @@ export function countyWarningPresentation(
 }
 
 export function sourceDisplay(source: SourceStatus): { label: string; tone: Tone } {
-  // An old cyclone track with no new fix is the normal state between storms.
-  if (source.quiet && source.status === "success" && !source.stale) return { label: "無新路徑", tone: "calm" };
+  // An old event in an event feed is the normal state between events (see SourceStatus.quiet).
+  if (source.quiet && source.status === "success" && !source.stale) {
+    return { label: source.key === "earthquake" ? "無新報告" : "無新路徑", tone: "calm" };
+  }
   if (source.provenance === "live" && source.status === "success" && !source.stale) {
     return { label: "直接取得", tone: "accent" };
   }
@@ -178,12 +180,24 @@ export function sourceDisplay(source: SourceStatus): { label: string; tone: Tone
   return { label: "無法取得", tone: "alarm" };
 }
 
-export function sourceSummary(result: RiskDashboardLoadResult | null, key: SourceStatus["key"]): string {
+/**
+ * How one observation source differs from the page's own retrieval (the answer
+ * card's 「本站取得」 or 「快取建立」 line), or null when it is the same and needs no note.
+ */
+export function sourceDifference(result: RiskDashboardLoadResult | null, key: SourceStatus["key"], now: number): string | null {
   const source = result?.sources.find((candidate) => candidate.key === key);
-  if (!source) return "來源狀態待確認";
-  const display = sourceDisplay(source);
-  const confirmationTime = source.provenance === "cache" ? source.cacheGeneratedAt : source.fetchedAt;
-  return `${display.label}，${confirmationTime ? formatDateTime(confirmationTime) : "時間未提供"}`;
+  if (!result || !source) return "來源狀態待確認";
+  if (source.provenance === "none") return "這次沒有取得這個來源";
+  if (source.stale) return source.updatedAt ? `測站資料停在 ${formatShortDateTime(source.updatedAt, now)}，可能不是最新` : "來源沒有提供資料時間";
+  const pageFromCache = result.warnings.coverage === "cached";
+  if (source.provenance === "cache") {
+    const sameSnapshot = pageFromCache && source.cacheGeneratedAt === result.warnings.cacheGeneratedAt;
+    if (sameSnapshot) return null;
+    return `即時取不到，改用 ${source.cacheGeneratedAt ? formatShortDateTime(source.cacheGeneratedAt, now) : "較早"} 的快照`;
+  }
+  // Live: the same retrieval as the page unless the page itself is a snapshot.
+  if (!pageFromCache && source.fetchedAt === result.warnings.fetchedAt) return null;
+  return source.fetchedAt ? `直接取得 ${formatShortDateTime(source.fetchedAt, now)}` : null;
 }
 
 /** The part of the page each source feeds, so a source problem can name what it affects. */
@@ -323,6 +337,14 @@ export function formatAge(minutes: number): string {
 }
 
 const TAIPEI_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** "14:05" today in Taipei, "10/21 14:05" this year, "2025/10/21 14:05" in another year. */
+export function formatShortDateTime(value: string, now: number): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  const year = (time: Date) => TAIPEI_DATE.format(time).slice(0, 4);
+  return year(date) === year(new Date(now)) ? formatClock(value, now) : formatDateTime(value);
+}
 
 /** "14:05" for today in Taipei, "10/21 14:05" otherwise. */
 export function formatClock(value: string, now: number): string {

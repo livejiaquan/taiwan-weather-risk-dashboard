@@ -29,16 +29,16 @@ import {
   countyWarningPresentation,
   dataAgeTier,
   formatAge,
-  formatClock,
   formatDateTime,
   formatNumber,
+  formatShortDateTime,
   formatValidityRange,
   minutesSince,
   officialWarningUrl,
   sourceDisplay,
   snapshotEffectiveAt,
+  sourceDifference,
   sourceProblems,
-  sourceSummary,
   warningTone,
   warningViewStateAt,
   warningDataTime,
@@ -1280,6 +1280,11 @@ function ObservationSection({ snapshot, result, now }: { snapshot: RiskSnapshot;
   const { rainfall, wind, temperature, earthquake, typhoon } = snapshot.sections;
   // The cyclone feed keeps its last storm after it ends; a quiet feed must not read as a current storm.
   const typhoonQuiet = result?.sources.find((source) => source.key === "typhoon")?.quiet === true;
+  // Likewise the earthquake feed keeps its last significant quake; past 30 days it is not "recent".
+  const earthquakeQuiet = result?.sources.find((source) => source.key === "earthquake")?.quiet === true;
+  const quake = earthquake.signal?.occurredAt
+    ? `${formatShortDateTime(earthquake.signal.occurredAt, now)}${earthquake.signal.magnitude ? `，規模 ${formatNumber(earthquake.signal.magnitude)}` : ""}`
+    : null;
   const typhoonName = typhoon.signal ? typhoon.signal.localName ?? typhoon.signal.name ?? "未命名" : null;
   const rows = [
     { label: "1 小時雨量", item: rainfall.maxPast1h, unit: "mm", source: "rainfall" as const },
@@ -1305,7 +1310,10 @@ function ObservationSection({ snapshot, result, now }: { snapshot: RiskSnapshot;
                   <span className="text-sm text-muted">{row.item ? row.unit : "無資料"}</span>
                 </span>
                 <span className="block text-base">{row.item ? `${row.item.countyName} ${row.item.stationName}` : "測站未回傳"}</span>
-                <span className="tabular block text-xs text-muted">{sourceSummary(result, row.source)}</span>
+                {/* Retrieval is stated once in the answer card; a row notes it only when its source differs. */}
+                {sourceDifference(result, row.source, now) ? (
+                  <span className="tabular block text-sm text-advisory-ink">{sourceDifference(result, row.source, now)}</span>
+                ) : null}
               </td>
             </tr>
           ))}
@@ -1315,7 +1323,7 @@ function ObservationSection({ snapshot, result, now }: { snapshot: RiskSnapshot;
             </th>
             <td className="border-l border-rule px-4 py-2 text-base">
               {typhoonQuiet
-                ? `目前沒有新的路徑資料${typhoon.signal?.latestAt ? `（最後一筆：${typhoonName} ${formatClock(typhoon.signal.latestAt, now)}）` : ""}`
+                ? `目前沒有新的路徑資料${typhoon.signal?.latestAt ? `（最後一筆：${typhoonName} ${formatShortDateTime(typhoon.signal.latestAt, now)}）` : ""}`
                 : typhoon.signal
                   ? `${typhoonName}（西北太平洋與南海路徑資料；不是臺灣颱風警報）`
                   : "資料未列活動中熱帶氣旋"}
@@ -1326,9 +1334,7 @@ function ObservationSection({ snapshot, result, now }: { snapshot: RiskSnapshot;
               近期有感地震
             </th>
             <td className="tabular border-l border-rule px-4 py-2 text-base">
-              {earthquake.signal?.occurredAt
-                ? `${formatDateTime(earthquake.signal.occurredAt)}${earthquake.signal.magnitude ? `，規模 ${formatNumber(earthquake.signal.magnitude)}` : ""}`
-                : "無資料"}
+              {earthquakeQuiet ? `近期沒有新的顯著有感地震${quake ? `（最後一筆：${quake}）` : ""}` : quake ?? "無資料"}
             </td>
           </tr>
         </tbody>
