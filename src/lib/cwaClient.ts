@@ -28,6 +28,11 @@ export interface SourceStatus {
   fetchedAt?: string;
   cacheGeneratedAt?: string;
   stale: boolean;
+  /**
+   * Old on purpose rather than broken: the tropical-cyclone feed loaded fine but
+   * has no fix within its freshness window, i.e. CWA is not tracking a storm now.
+   */
+  quiet?: boolean;
   error?: string;
 }
 
@@ -197,7 +202,7 @@ async function loadSource(
         provenance: "live",
         updatedAt,
         fetchedAt: now.toISOString(),
-        stale: isSourcePayloadStale(key, updatedAt, now),
+        ...sourceFreshness(key, payload, updatedAt, now),
       },
     };
   } catch (error) {
@@ -369,7 +374,7 @@ function mergeFailedSourcesFromCache(
       provenance: "cache" as const,
       updatedAt,
       cacheGeneratedAt: cache.generatedAt,
-      stale: isSourcePayloadStale(result.key, updatedAt, now),
+      ...sourceFreshness(result.key, cachedPayload, updatedAt, now),
     };
   });
 
@@ -443,7 +448,7 @@ function statusForCachePayload(
     updatedAt,
     fetchedAt: liveFailure?.fetchedAt ?? cachedSource?.fetchedAt,
     cacheGeneratedAt: payloadAvailable ? cacheGeneratedAt : undefined,
-    stale: !payloadAvailable || isSourcePayloadStale(key, updatedAt, now),
+    ...(payloadAvailable ? sourceFreshness(key, payload, updatedAt, now) : { stale: true }),
     error,
   };
 }
@@ -550,6 +555,30 @@ function isSourcePayloadStale(key: CwaSourceKey, updatedAt: string | undefined, 
     return !updatedAt || Date.parse(updatedAt) > now.getTime() + MAX_FUTURE_SKEW_MINUTES * 60 * 1000;
   }
   return isStale(updatedAt, now, SOURCE_STALE_HOURS[key]);
+}
+
+/**
+ * Staleness of a loaded payload. The tropical-cyclone feed keeps the last storm's
+ * track long after it ends, so an old (or missing) fix in a well-formed feed means
+ * "no storm being tracked" and is reported as quiet, not stale.
+ */
+function sourceFreshness(
+  key: CwaSourceKey,
+  payload: unknown,
+  updatedAt: string | undefined,
+  now: Date,
+): Pick<SourceStatus, "stale" | "quiet"> {
+  const stale = isSourcePayloadStale(key, updatedAt, now);
+  if (key !== "typhoon" || !stale || !hasTyphoonDataset(payload)) return { stale };
+  if (updatedAt === undefined) return { stale: false, quiet: true };
+  const timestamp = Date.parse(updatedAt);
+  // Only a past fix is "quiet"; an unparseable or future time stays an anomaly.
+  return Number.isFinite(timestamp) && timestamp < now.getTime() ? { stale: false, quiet: true } : { stale };
+}
+
+function hasTyphoonDataset(payload: unknown): boolean {
+  const dataset = (payload as { cwaopendata?: { Dataset?: unknown } } | null)?.cwaopendata?.Dataset;
+  return typeof dataset === "object" && dataset !== null;
 }
 
 function isCurrentCache(generatedAt: string, now: Date): boolean {

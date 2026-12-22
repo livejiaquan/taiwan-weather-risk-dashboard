@@ -164,6 +164,8 @@ export function countyWarningPresentation(
 }
 
 export function sourceDisplay(source: SourceStatus): { label: string; tone: Tone } {
+  // An old cyclone track with no new fix is the normal state between storms.
+  if (source.quiet && source.status === "success" && !source.stale) return { label: "無新路徑", tone: "calm" };
   if (source.provenance === "live" && source.status === "success" && !source.stale) {
     return { label: "直接取得", tone: "accent" };
   }
@@ -182,6 +184,70 @@ export function sourceSummary(result: RiskDashboardLoadResult | null, key: Sourc
   const display = sourceDisplay(source);
   const confirmationTime = source.provenance === "cache" ? source.cacheGeneratedAt : source.fetchedAt;
   return `${display.label}，${confirmationTime ? formatDateTime(confirmationTime) : "時間未提供"}`;
+}
+
+/** The part of the page each source feeds, so a source problem can name what it affects. */
+const SOURCE_SECTION: Record<SourceStatus["key"], string> = {
+  warnings: "警特報",
+  rainfall: "雨量",
+  weather: "陣風與氣溫",
+  earthquake: "近期有感地震",
+  typhoon: "區域熱帶氣旋",
+};
+
+/**
+ * Observation sources that are failing or unexpectedly old, each as one sentence
+ * naming the source and the page section it affects. The warning source itself is
+ * covered by the page's own warning states, and a quiet cyclone feed is not a problem.
+ */
+export function sourceProblems(result: RiskDashboardLoadResult | null, now: number): string[] {
+  if (!result) return [];
+  const wholePageFromCache = result.warnings.coverage === "cached";
+  return result.sources.flatMap((source) => {
+    if (source.key === "warnings") return [];
+    const section = `「${SOURCE_SECTION[source.key]}」`;
+    if (source.provenance === "none") return [`${source.label}取不到，${section}沒有資料`];
+    if (source.stale) {
+      return [
+        source.updatedAt
+          ? `${source.label}的資料停在 ${formatClock(source.updatedAt, now)}，${section}可能不是最新`
+          : `${source.label}沒有提供資料時間，${section}可能不是最新`,
+      ];
+    }
+    // A single failed source filled from the snapshot; when the whole page is the snapshot, the banner already says so.
+    if (source.provenance === "cache" && !wholePageFromCache) {
+      return [`${source.label}即時取不到，${section}改用 ${source.cacheGeneratedAt ? formatClock(source.cacheGeneratedAt, now) : "較早"} 的快照`];
+    }
+    return [];
+  });
+}
+
+/**
+ * The answer card's single time line: when CWA published the warning data, and
+ * when this site took it (with its age), each said once.
+ */
+export function warningTimeLine(
+  result: RiskDashboardLoadResult | null,
+  now: number,
+): { official: string; retrieval: string | null; age: string | null; tier: DataAgeTier | null } {
+  const warnings = result?.warnings;
+  const official = warnings?.sourceUpdatedAt ? `官方發布 ${formatClock(warnings.sourceUpdatedAt, now)}` : "官方發布時間未提供";
+  const taken =
+    warnings?.coverage === "current" && warnings.fetchedAt
+      ? { label: "本站取得", time: warnings.fetchedAt }
+      : warnings?.coverage === "cached" && warnings.cacheGeneratedAt
+        ? { label: "快取建立", time: warnings.cacheGeneratedAt }
+        : null;
+  if (!taken) {
+    return { official, retrieval: warnings?.fetchedAt ? `最近嘗試 ${formatClock(warnings.fetchedAt, now)}` : null, age: null, tier: null };
+  }
+  const minutes = minutesSince(taken.time, now);
+  return {
+    official,
+    retrieval: `${taken.label} ${formatClock(taken.time, now)}`,
+    age: minutes === null ? null : formatAge(minutes),
+    tier: minutes === null ? null : dataAgeTier(minutes),
+  };
 }
 
 export function actionForWarning(warning: WeatherWarning): string {

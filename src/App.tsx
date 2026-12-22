@@ -28,7 +28,6 @@ import {
   countyMapStatus,
   countyWarningPresentation,
   dataAgeTier,
-  dataTimeLabel,
   formatAge,
   formatClock,
   formatDateTime,
@@ -38,10 +37,12 @@ import {
   officialWarningUrl,
   sourceDisplay,
   snapshotEffectiveAt,
+  sourceProblems,
   sourceSummary,
   warningTone,
   warningViewStateAt,
   warningDataTime,
+  warningTimeLine,
   type AnswerPresentation,
   type MapCountyStatus,
   type Tone,
@@ -246,6 +247,7 @@ export function App() {
               now={now}
               selectedCounty={selectedCounty}
               selectedCountyName={selectedCountyName}
+              onSelectCounty={selectCounty}
               onClearCounty={() => {
                 selectCounty("");
                 window.scrollTo?.({ top: 0, behavior: "smooth" });
@@ -259,8 +261,6 @@ export function App() {
             <MapPanel
               snapshot={snapshot}
               viewState={viewState}
-              result={state.data}
-              now={now}
               statuses={mapStatuses}
               selectedCountyName={selectedCountyName}
               onSelectCounty={selectCounty}
@@ -272,7 +272,7 @@ export function App() {
               <FatalState error={state.error} sources={state.data?.sources ?? []} onRetry={() => void load()} />
             ) : snapshot ? (
               <>
-                <StateBanner result={state.data} viewState={viewState} isRefreshing={isLoading} />
+                <StateBanner result={state.data} viewState={viewState} now={now} />
                 <NationalTable
                   counties={snapshot.counties}
                   viewState={viewState}
@@ -282,12 +282,11 @@ export function App() {
                 <WarningSection
                   warnings={snapshot.counties.flatMap((county) => county.warnings)}
                   warningState={viewState}
-                  warningStatus={state.data?.warnings}
                   selectedCountyName={selectedCountyName}
                   now={now}
                   onSelectCounty={selectCounty}
                 />
-                <ObservationSection snapshot={snapshot} result={state.data} />
+                <ObservationSection snapshot={snapshot} result={state.data} now={now} />
                 <SourceFooter sources={state.data?.sources ?? []} />
               </>
             ) : (
@@ -476,6 +475,7 @@ function AnswerTable({
   now,
   selectedCounty,
   selectedCountyName,
+  onSelectCounty,
   onClearCounty,
 }: {
   state: LoadState;
@@ -486,6 +486,7 @@ function AnswerTable({
   now: number;
   selectedCounty: CountyRisk | null;
   selectedCountyName: string;
+  onSelectCounty: (countyName: string) => void;
   onClearCounty: () => void;
 }) {
   const answer: AnswerPresentation =
@@ -501,11 +502,11 @@ function AnswerTable({
   const headingParts = [answer.lead, answer.focal.length > 0 ? "focal" : undefined, answer.tail].filter(Boolean);
   // Nothing chosen yet and data usable: the nationwide count is the one headline.
   const nationalHeadline = !selectedCountyName && viewState === "current" && snapshot !== null;
-  // While the first load runs, hold the headline's footprint so the card does not jump when data arrives.
+  // While the first load runs, the nationwide headline shows a placeholder in its place.
   const nationalLoading = !selectedCountyName && state.status === "loading" && !result;
   const compactTop = nationalHeadline || nationalLoading;
-  const firstCountyLoad = Boolean(selectedCountyName) && state.status === "loading" && !result;
-  const dataTime = viewState === "unavailable" ? undefined : warningDataTime(result);
+  const firstLoad = state.status === "loading" && !result;
+  const nationalGroups = nationalHeadline ? groupWarnings(snapshot.counties.flatMap((county) => county.warnings)) : [];
 
   return (
     <article className="border border-rule bg-surface" aria-live="polite">
@@ -521,9 +522,13 @@ function AnswerTable({
           </button>
         ) : null}
       </div>
-      <Band>{dataTime ? `${formatDateTime(dataTime)} 資料` : state.status === "loading" ? "正在讀取資料時間" : "資料時間未提供"}</Band>
+      <Band>
+        <WarningTimes result={result} isLoading={state.status === "loading"} now={now} />
+      </Band>
 
-      <div className="border-t border-rule px-4 py-4 lg:px-6">
+      {/* The first-load placeholder is swapped out whole (new key) rather than resized, so
+          content of varying height arriving below the headline does not count as a layout shift. */}
+      <div key={firstLoad ? "first-load" : "answer"} className="border-t border-rule px-4 py-4 lg:px-6">
         {compactTop ? null : (
           <p className={`flex items-center gap-2 text-base font-bold ${TONE_TEXT[answer.tone]}`}>
             <span className={`h-3 w-3 ${TONE_BAR[answer.tone]}`} aria-hidden="true" />
@@ -558,7 +563,7 @@ function AnswerTable({
           </h2>
         )}
         {!selectedCountyName ? <NationalFigure result={result} snapshot={snapshot} viewState={viewState} headline={compactTop} /> : null}
-        {nationalLoading ? <div className="mt-3 h-6" aria-hidden="true" /> : null}
+        {nationalGroups.length > 0 ? <NationalWarningList groups={nationalGroups} onSelectCounty={onSelectCounty} /> : null}
         <DataAgeNote
           result={result}
           viewState={viewState}
@@ -568,8 +573,8 @@ function AnswerTable({
         />
         <p className="mt-2 max-w-2xl text-base text-muted">{nationalHeadline ? "選縣市，看你要去的地方。" : answer.detail}</p>
         {!result && state.status === "loading" && !nationalLoading ? <LoadingState withCounty={Boolean(selectedCountyName)} /> : null}
-        {/* While a county loads, the official link sits here; the full action row (whose position depends on the warnings to come) replaces it on arrival. */}
-        {firstCountyLoad ? (
+        {/* During the first load the official link sits here; the full action row (whose position depends on the warnings to come) replaces it on arrival. */}
+        {firstLoad ? (
           <a
             href={OFFICIAL_WARNING_URL}
             target="_blank"
@@ -615,18 +620,17 @@ function AnswerTable({
 
       {selectedCounty && viewState !== "unavailable" ? <CountyObservations county={selectedCounty} /> : null}
 
-      {firstCountyLoad ? null : (
-        <div className="flex flex-col gap-3 border-t border-rule px-4 py-4 sm:flex-row sm:items-center lg:px-6">
+      {firstLoad ? null : (
+        <div className="border-t border-rule px-4 py-4 lg:px-6">
           <a
             href={officialWarningUrl(showWarnings[0])}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-touch items-center justify-center gap-2 rounded-control border border-accent bg-transparent px-5 text-base font-bold text-accent transition hover:bg-accent-soft"
+            className="inline-flex min-h-touch w-full items-center justify-center gap-2 rounded-control border border-accent bg-transparent px-5 text-base font-bold text-accent transition hover:bg-accent-soft sm:w-auto"
           >
             到 CWA 官方頁確認
             <ExternalLink strokeWidth={1.75} className="h-5 w-5" aria-hidden="true" />
           </a>
-          <WarningTimes result={result} isLoading={state.status === "loading"} />
         </div>
       )}
     </article>
@@ -665,9 +669,70 @@ function NationalFigure({
   );
 }
 
+/** How many warnings the nationwide card lists before pointing to the full section. */
+const NATIONAL_LIST_LIMIT = 3;
+/** Above this many counties a warning names a count instead of every county. */
+const NATIONAL_COUNTY_LIMIT = 6;
+
+/** The nationwide card names what is in effect and where, so the first screen answers without scrolling. */
+function NationalWarningList({ groups, onSelectCounty }: { groups: WarningGroup[]; onSelectCounty: (countyName: string) => void }) {
+  const shown = groups.slice(0, NATIONAL_LIST_LIMIT);
+  const rest = groups.length - shown.length;
+  const selectAndReveal = (countyName: string) => {
+    onSelectCounty(countyName);
+    document.getElementById("county-focus")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
+
+  return (
+    <div className="mt-3">
+      <ul className="border-y border-line" aria-label="目前有效的警特報">
+        {shown.map((group) => {
+          const counties = [...new Set(group.warnings.map((warning) => warning.countyName))];
+          return (
+            <li key={group.key} className="flex flex-wrap items-center gap-x-3 border-t border-line py-1 first:border-t-0">
+              <span className="flex items-center gap-2">
+                <span className={`shrink-0 px-2 text-sm font-bold ${LEVEL_CELL[group.tone]}`}>{group.tone === "alarm" ? "警報" : "特報"}</span>
+                <span className="text-base font-bold">
+                  {group.title}
+                  <span className="sr-only">：</span>
+                </span>
+              </span>
+              {counties.length > NATIONAL_COUNTY_LIMIT ? (
+                <a href="#warnings" className="inline-flex min-h-touch items-center text-base font-bold text-accent underline underline-offset-4">
+                  {counties.length === COUNTIES.length ? `全台 ${counties.length} 縣市` : `${counties.length} 個縣市`}
+                </a>
+              ) : (
+                <span className="inline-flex flex-wrap items-center">
+                  {counties.map((countyName, index) => (
+                    <Fragment key={countyName}>
+                      {index > 0 ? <span aria-hidden="true">、</span> : null}
+                      <button
+                        type="button"
+                        onClick={() => selectAndReveal(countyName)}
+                        className="inline-flex min-h-touch min-w-11 items-center justify-center text-base font-bold text-accent underline underline-offset-4 hover:bg-accent-soft"
+                      >
+                        {countyName}
+                      </button>
+                    </Fragment>
+                  ))}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {rest > 0 ? (
+        <a href="#warnings" className="inline-flex min-h-touch items-center text-base font-bold text-accent underline underline-offset-4">
+          還有 {rest} 則警特報
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
 /**
- * The data-time label beside the answer. Age only changes this label (amber past
- * 90 minutes); the answer itself stays visible until the data is 24 hours old.
+ * Notes on the data's age under the answer. The time itself is in the card's band;
+ * the answer stays visible until the data is 24 hours old.
  */
 function DataAgeNote({
   result,
@@ -686,10 +751,10 @@ function DataAgeNote({
   const age = minutesSince(dataTime, now);
   if (!dataTime || age === null) return null;
   const tier = dataAgeTier(age);
+  if (tier === "fresh" && endedCount === 0) return null;
 
   return (
     <div className="mt-3 text-base">
-      <p className={`tabular font-semibold ${tier === "fresh" ? "text-muted" : "text-advisory-ink"}`}>{dataTimeLabel(dataTime, now)}</p>
       {tier !== "fresh" && tier !== "expired" && showsWarnings ? (
         <p className="text-muted">這些警特報仍在 CWA 標示的有效期間內。</p>
       ) : null}
@@ -707,22 +772,27 @@ function DataAgeNote({
   );
 }
 
-function WarningTimes({ result, isLoading }: { result: RiskDashboardLoadResult | null; isLoading: boolean }) {
+/** One line in the answer card's band: official publication time, then when this site took the data and how long ago. */
+function WarningTimes({ result, isLoading, now }: { result: RiskDashboardLoadResult | null; isLoading: boolean; now: number }) {
+  if (!result) return <>{isLoading ? "正在讀取資料時間" : "資料時間未提供"}</>;
+  const line = warningTimeLine(result, now);
   return (
-    <p className="tabular text-sm text-muted">
-      {result?.warnings.sourceUpdatedAt
-        ? `官方發布：${formatDateTime(result.warnings.sourceUpdatedAt)}`
-        : isLoading
-          ? "正在讀取來源時間"
-          : "官方發布時間未提供"}
-      {result?.warnings.coverage === "current" && result.warnings.fetchedAt ? (
-        <><br />本站直接取得：{formatDateTime(result.warnings.fetchedAt)}</>
-      ) : result?.warnings.coverage === "cached" && result.warnings.cacheGeneratedAt ? (
-        <><br />快取建立：{formatDateTime(result.warnings.cacheGeneratedAt)}</>
-      ) : result?.warnings.fetchedAt ? (
-        <><br />最近嘗試：{formatDateTime(result.warnings.fetchedAt)}</>
+    <>
+      {/* Two unbreakable phrases; a narrow band wraps after the comma, never inside a time. */}
+      <span className="inline-block">
+        {line.official}
+        {line.retrieval ? "，" : null}
+      </span>
+      {line.retrieval ? (
+        <span className="inline-block">
+          {line.retrieval}
+          {line.age ? (
+            // Amber once the data is past the fresh band (90 minutes).
+            <span className={line.tier === "fresh" ? "" : "font-bold text-advisory-ink"}>（{line.age}）</span>
+          ) : null}
+        </span>
       ) : null}
-    </p>
+    </>
   );
 }
 
@@ -783,6 +853,8 @@ function NationalTable({
   };
   // Only data within 24 hours may show an empty cell as "none listed".
   const conclusive = viewState === "current";
+  // Regions the reader opened or closed; others follow the default below.
+  const [toggled, setToggled] = useState<Partial<Record<CountyRisk["region"], boolean>>>({});
 
   return (
     <section aria-labelledby="national-title" className="border border-rule bg-surface">
@@ -790,6 +862,7 @@ function NationalTable({
       <Band>色塊：紅＝警報、橙＝特報；空白＝未列。點縣市名稱可切換目的地。</Band>
       <div className="overflow-x-auto">
         <table className="w-full table-fixed border-collapse text-center sm:min-w-[34rem]">
+          <caption className="sr-only">各縣市目前的警特報，依災害類別分欄；沒有警特報的分區預設收合</caption>
           <thead>
             <tr className="bg-band">
               <th scope="col" className="w-[32%] border-t-2 border-rule px-3 py-2 text-left text-sm font-normal text-muted min-[360px]:px-4 sm:w-[30%]">
@@ -802,48 +875,75 @@ function NationalTable({
               ))}
             </tr>
           </thead>
-          {REGIONS.map((region) => (
-            <tbody key={region}>
-              <tr className="border-t border-line bg-band/60">
-                <th scope="colgroup" colSpan={HAZARD_COLUMNS.length + 1} className="px-4 py-1 text-left text-sm font-bold">
-                  {REGION_LABELS[region]}
-                </th>
-              </tr>
-              {counties
-                .filter((county) => county.region === region)
-                .map((county) => (
-                  <tr key={county.countyName} className="border-t border-line">
-                    <th
-                      scope="row"
-                      className={`p-0 font-normal ${county.countyName === selectedCountyName ? "bg-accent-soft shadow-[inset_3px_0_0_rgb(var(--accent))]" : ""}`}
+          {REGIONS.map((region) => {
+            const regionCounties = counties.filter((county) => county.region === region);
+            const listed = regionCounties.filter((county) => county.warnings.length > 0).length;
+            // A calm region folds into one summary row; a region with any warning, the
+            // selected county's region, or data that cannot rule warnings out stays open.
+            const openByDefault = listed > 0 || !conclusive || regionCounties.some((county) => county.countyName === selectedCountyName);
+            const open = toggled[region] ?? openByDefault;
+            const summary =
+              listed > 0
+                ? `${listed} / ${regionCounties.length} 縣市有警特報`
+                : conclusive
+                  ? `${regionCounties.length} 縣市未列警特報`
+                  : `${regionCounties.length} 縣市待確認`;
+            return (
+              <tbody key={region}>
+                <tr className="border-t border-line bg-band/60">
+                  <th scope="rowgroup" colSpan={HAZARD_COLUMNS.length + 1} className="p-0 text-left text-sm">
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() => setToggled((current) => ({ ...current, [region]: !open }))}
+                      className="flex min-h-touch w-full items-center gap-2 px-3 text-left hover:bg-accent-soft min-[360px]:px-4 lg:min-h-9"
                     >
-                      <button
-                        type="button"
-                        aria-pressed={county.countyName === selectedCountyName}
-                        onClick={() => selectAndReveal(county.countyName)}
-                        className="flex min-h-touch w-full items-center justify-between gap-1 px-3 text-left text-base font-medium hover:bg-accent-soft min-[360px]:px-4 lg:min-h-9"
-                      >
-                        {county.countyName}
-                        <ChevronRight strokeWidth={1.75} className="hidden h-4 w-4 shrink-0 text-muted min-[360px]:block" aria-hidden="true" />
-                      </button>
-                    </th>
-                    {HAZARD_COLUMNS.map((column) => {
-                      const level = hazardCell(county, column.test);
-                      return (
-                        <td
-                          key={column.key}
-                          className={`border-l border-line text-sm font-bold ${level ? LEVEL_CELL[level] : conclusive ? "bg-transparent text-muted" : "bg-none text-muted"}`}
-                          style={!level && !conclusive ? HATCH_STYLE : undefined}
+                      <span className="font-bold">{REGION_LABELS[region]}</span>
+                      {open && listed === 0 && conclusive ? null : <span className="tabular font-normal text-muted">· {summary}</span>}
+                      <ChevronDown
+                        strokeWidth={1.75}
+                        className={`ml-auto h-4 w-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </th>
+                </tr>
+                {open
+                  ? regionCounties.map((county) => (
+                      <tr key={county.countyName} className="border-t border-line">
+                        <th
+                          scope="row"
+                          className={`p-0 font-normal ${county.countyName === selectedCountyName ? "bg-accent-soft shadow-[inset_3px_0_0_rgb(var(--accent))]" : ""}`}
                         >
-                          {level === "alarm" ? "警" : level === "advisory" ? "特" : conclusive ? "" : "---"}
-                          {level ? <span className="sr-only">{`${column.label}${level === "alarm" ? "警報" : "特報"}`}</span> : null}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-            </tbody>
-          ))}
+                          <button
+                            type="button"
+                            aria-pressed={county.countyName === selectedCountyName}
+                            onClick={() => selectAndReveal(county.countyName)}
+                            className="flex min-h-touch w-full items-center justify-between gap-1 px-3 text-left text-base font-medium hover:bg-accent-soft min-[360px]:px-4 lg:min-h-9"
+                          >
+                            {county.countyName}
+                            <ChevronRight strokeWidth={1.75} className="hidden h-4 w-4 shrink-0 text-muted min-[360px]:block" aria-hidden="true" />
+                          </button>
+                        </th>
+                        {HAZARD_COLUMNS.map((column) => {
+                          const level = hazardCell(county, column.test);
+                          return (
+                            <td
+                              key={column.key}
+                              className={`border-l border-line text-sm font-bold ${level ? LEVEL_CELL[level] : conclusive ? "bg-transparent text-muted" : "bg-none text-muted"}`}
+                              style={!level && !conclusive ? HATCH_STYLE : undefined}
+                            >
+                              {level === "alarm" ? "警" : level === "advisory" ? "特" : conclusive ? "" : "---"}
+                              {level ? <span className="sr-only">{`${column.label}${level === "alarm" ? "警報" : "特報"}`}</span> : null}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))
+                  : null}
+              </tbody>
+            );
+          })}
         </table>
       </div>
     </section>
@@ -853,16 +953,12 @@ function NationalTable({
 function MapPanel({
   snapshot,
   viewState,
-  result,
-  now,
   statuses,
   selectedCountyName,
   onSelectCounty,
 }: {
   snapshot: RiskSnapshot | null;
   viewState: WarningViewState;
-  result: RiskDashboardLoadResult | null;
-  now: number;
   statuses: Record<string, MapCountyStatus>;
   selectedCountyName: string;
   onSelectCounty: (countyName: string) => void;
@@ -877,15 +973,11 @@ function MapPanel({
     if (county.warnings.length === 0) return viewState === "expired" ? `${countyName}：資料超過 24 小時，待確認` : `${countyName}：未列有效警特報`;
     return `${countyName}：${county.warnings.map((warning) => `${warning.phenomena}${warning.significance}`).join("、")}`;
   };
-  const dataTime = viewState === "unavailable" ? undefined : warningDataTime(result);
-  const summary = !snapshot || viewState === "unavailable"
-    ? "全台狀態待確認"
-    : `${snapshot.national.activeWarningCountyCount} / ${COUNTIES.length} 縣市${viewState === "expired" ? "（24 小時前的資料）" : ""}列有警特報`;
-
   return (
     <section aria-labelledby="map-title" className="border border-rule bg-surface">
       <TitleBar id="map-title">警特報地圖</TitleBar>
-      <Band>{dataTime ? `${formatClock(dataTime, now)} 資料 · ${summary}` : summary}</Band>
+      {/* The time and count are in the answer card; this band says how to use the map. */}
+      <Band>點縣市切換目的地；離島在左側框內。</Band>
       <div className="aspect-[360/520] w-full border-t border-rule bg-sea">
         <TaiwanMap
           statuses={statuses}
@@ -979,17 +1071,18 @@ function EmptyState({ onRetry }: { onRetry: () => void }) {
 function StateBanner({
   result,
   viewState,
-  isRefreshing,
+  now,
 }: {
   result: RiskDashboardLoadResult | null;
   viewState: WarningViewState;
-  isRefreshing: boolean;
+  now: number;
 }) {
   if (!result) return null;
 
   const dataTime = warningDataTime(result);
-  const failedSources = result.sources.filter((source) => source.status === "error").length;
-  const staleSources = result.sources.filter((source) => source.stale).length;
+  // Only sources that actually failed or are unexpectedly old, each naming the section it affects.
+  const problems = sourceProblems(result, now);
+  const problemText = problems.length > 0 ? `${problems.join("；")}。` : "";
 
   const banner =
     viewState === "unavailable"
@@ -1006,17 +1099,21 @@ function StateBanner({
             strong: "這是 24 小時前的資料。",
             body: ` 自動更新排程延遲，最後成功更新 ${dataTime ? formatDateTime(dataTime) : "時間未提供"}；要看最新請到 CWA 官方網站。`,
           }
-        : result.degraded || isRefreshing
+        : result.warnings.coverage === "cached"
           ? {
               tone: "calm" as Tone,
               icon: Info,
-              strong:
-                result.warnings.coverage === "cached"
-                  ? "目前顯示本站快照；即時來源暫時取不到。"
-                  : "警特報來源已直接取得；其他觀測資料可能不完整。",
-              body: isRefreshing ? " 正在背景更新。" : ` ${failedSources} 個來源失敗，${staleSources} 個來源時間偏舊。`,
+              strong: "目前顯示本站快照；即時來源暫時取不到。",
+              body: problemText,
             }
-          : null;
+          : problems.length > 0
+            ? {
+                tone: "calm" as Tone,
+                icon: Info,
+                strong: "警特報已直接取得，部分觀測資料不完整：",
+                body: problemText,
+              }
+            : null;
 
   if (!banner) return null;
 
@@ -1041,14 +1138,12 @@ interface WarningGroup {
 function WarningSection({
   warnings,
   warningState,
-  warningStatus,
   selectedCountyName,
   now,
   onSelectCounty,
 }: {
   warnings: WeatherWarning[];
   warningState: WarningViewState;
-  warningStatus?: RiskDashboardLoadResult["warnings"];
   selectedCountyName: string;
   now: number;
   onSelectCounty: (countyName: string) => void;
@@ -1056,16 +1151,9 @@ function WarningSection({
   const groups = useMemo(() => groupWarnings(warnings), [warnings]);
 
   return (
-    <section aria-labelledby="warning-section-title" className="border border-rule bg-surface">
+    // Same data as the answer card, so its publication and retrieval times are not repeated here.
+    <section id="warnings" aria-labelledby="warning-section-title" className="scroll-mt-16 border border-rule bg-surface">
       <TitleBar id="warning-section-title">{warningState === "expired" ? "最後一筆資料中的警特報" : "官方有效警特報"}</TitleBar>
-      <Band>
-        {warningStatus?.sourceUpdatedAt ? `CWA 官方發布：${formatDateTime(warningStatus.sourceUpdatedAt)}` : "CWA 官方發布時間未提供"}
-        {warningStatus?.coverage === "current" && warningStatus.fetchedAt ? (
-          <><br />本站直接取得：{formatDateTime(warningStatus.fetchedAt)}</>
-        ) : warningStatus?.coverage === "cached" && warningStatus.cacheGeneratedAt ? (
-          <><br />快取建立：{formatDateTime(warningStatus.cacheGeneratedAt)}</>
-        ) : null}
-      </Band>
 
       {warningState === "unavailable" ? (
         <Notice tone="alarm">目前無法確認官方警特報資料；頁面不會把空資料解讀成沒有警報。</Notice>
@@ -1188,8 +1276,11 @@ function WarningGroupRows({
   );
 }
 
-function ObservationSection({ snapshot, result }: { snapshot: RiskSnapshot; result: RiskDashboardLoadResult | null }) {
+function ObservationSection({ snapshot, result, now }: { snapshot: RiskSnapshot; result: RiskDashboardLoadResult | null; now: number }) {
   const { rainfall, wind, temperature, earthquake, typhoon } = snapshot.sections;
+  // The cyclone feed keeps its last storm after it ends; a quiet feed must not read as a current storm.
+  const typhoonQuiet = result?.sources.find((source) => source.key === "typhoon")?.quiet === true;
+  const typhoonName = typhoon.signal ? typhoon.signal.localName ?? typhoon.signal.name ?? "未命名" : null;
   const rows = [
     { label: "1 小時雨量", item: rainfall.maxPast1h, unit: "mm", source: "rainfall" as const },
     { label: "24 小時雨量", item: rainfall.maxPast24h, unit: "mm", source: "rainfall" as const },
@@ -1223,7 +1314,11 @@ function ObservationSection({ snapshot, result }: { snapshot: RiskSnapshot; resu
               區域熱帶氣旋
             </th>
             <td className="border-l border-rule px-4 py-2 text-base">
-              {typhoon.signal ? `${typhoon.signal.localName ?? typhoon.signal.name ?? "未命名"}（西北太平洋與南海路徑資料；不是臺灣颱風警報）` : "資料未列活動中熱帶氣旋"}
+              {typhoonQuiet
+                ? `目前沒有新的路徑資料${typhoon.signal?.latestAt ? `（最後一筆：${typhoonName} ${formatClock(typhoon.signal.latestAt, now)}）` : ""}`
+                : typhoon.signal
+                  ? `${typhoonName}（西北太平洋與南海路徑資料；不是臺灣颱風警報）`
+                  : "資料未列活動中熱帶氣旋"}
             </td>
           </tr>
           <tr className="border-t border-rule">
@@ -1295,7 +1390,7 @@ function SourceList({ sources }: { sources: SourceStatus[] }) {
   );
 }
 
-/** Source status: green for healthy, yellow (distinct from the warning orange) for stale, each with an icon. */
+/** Source status: green for healthy, grey for a quiet feed, yellow (distinct from the warning orange) for stale, each with an icon. */
 function SourceChip({ tone, label }: { tone: Tone; label: string }) {
   const style =
     tone === "accent"
@@ -1303,7 +1398,7 @@ function SourceChip({ tone, label }: { tone: Tone; label: string }) {
       : tone === "advisory"
         ? "bg-yellow-100 text-yellow-900 dark:bg-yellow-950 dark:text-yellow-200"
         : TONE_CHIP[tone];
-  const Icon = tone === "accent" ? CheckCircle2 : tone === "advisory" ? Clock3 : AlertTriangle;
+  const Icon = tone === "accent" ? CheckCircle2 : tone === "advisory" ? Clock3 : tone === "calm" ? Info : AlertTriangle;
   return (
     <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-control px-2 py-1 text-sm font-bold ${style}`}>
       <Icon strokeWidth={1.75} className="h-4 w-4" aria-hidden="true" />

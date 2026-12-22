@@ -1139,3 +1139,105 @@ describe("loadRiskDashboardData", () => {
     expect(result.warnings.coverage).toBe("unavailable");
   });
 });
+
+describe("tropical-cyclone feed freshness", () => {
+  const NOW = "2026-05-30T00:30:00+08:00";
+
+  function typhoonFeed(fixTimes: string[]) {
+    return {
+      cwaopendata: {
+        Dataset: {
+          TropicalCyclones:
+            fixTimes.length === 0
+              ? null
+              : {
+                  TropicalCyclone: {
+                    TyphoonName: "CEMPAKA",
+                    CwaTyphoonName: "查帕卡",
+                    AnalysisData: {
+                      Fix: fixTimes.map((DateTime) => ({ DateTime, CoordinateLatitude: "17.0", CoordinateLongitude: "150.5" })),
+                    },
+                  },
+                },
+        },
+      },
+    };
+  }
+
+  async function loadWithTyphoon(typhoonPayload: unknown) {
+    const fetcher = async (url: string) => {
+      const body = url.includes("W-C0034-005")
+        ? typhoonPayload
+        : url.includes("E-A0015-005")
+          ? { cwaopendata: { Earthquake: { OriginTime: "2026-05-29T17:23:00+08:00", Magnitude: { MagnitudeValue: 4.1 } } } }
+          : validPayloadFor(url);
+      return new Response(JSON.stringify(body), { status: 200 });
+    };
+    const result = await loadRiskDashboardData({ fetcher, now: () => new Date(NOW), cacheUrl: null });
+    return { result, typhoon: result.sources.find((source) => source.key === "typhoon")! };
+  }
+
+  it("treats a weeks-old last storm track as quiet, not as a stale source", async () => {
+    const { result, typhoon } = await loadWithTyphoon(typhoonFeed(["2026-05-06T08:00:00+08:00", "2026-05-11T14:00:00+08:00"]));
+
+    expect(typhoon.status).toBe("success");
+    expect(typhoon.updatedAt).toBe("2026-05-11T14:00:00+08:00");
+    expect(typhoon.stale).toBe(false);
+    expect(typhoon.quiet).toBe(true);
+    expect(result.degraded).toBe(false);
+  });
+
+  it("treats a well-formed feed with no tropical cyclone listed as quiet", async () => {
+    const { result, typhoon } = await loadWithTyphoon(typhoonFeed([]));
+
+    expect(typhoon.updatedAt).toBeUndefined();
+    expect(typhoon.stale).toBe(false);
+    expect(typhoon.quiet).toBe(true);
+    expect(result.degraded).toBe(false);
+  });
+
+  it("keeps a storm tracked within the last 12 hours as an ordinary current source", async () => {
+    const { typhoon } = await loadWithTyphoon(typhoonFeed(["2026-05-29T20:00:00+08:00"]));
+
+    expect(typhoon.stale).toBe(false);
+    expect(typhoon.quiet).toBeUndefined();
+  });
+
+  it("still flags a malformed feed or a future-dated fix as stale", async () => {
+    const malformed = await loadWithTyphoon({ cwaopendata: { dataset: { Station: [] } } });
+    expect(malformed.typhoon.stale).toBe(true);
+    expect(malformed.typhoon.quiet).toBeUndefined();
+    expect(malformed.result.degraded).toBe(true);
+
+    const future = await loadWithTyphoon(typhoonFeed(["2026-05-30T06:00:00+08:00"]));
+    expect(future.typhoon.stale).toBe(true);
+    expect(future.typhoon.quiet).toBeUndefined();
+    expect(future.result.degraded).toBe(true);
+  });
+
+  it("applies the same rule to a cyclone feed filled in from the static cache", async () => {
+    const result = await loadCachedRiskDashboardData({
+      fetcher: async () =>
+        new Response(
+          JSON.stringify({
+            generatedAt: "2026-05-30T00:20:00+08:00",
+            payloads: {
+              generatedAt: "2026-05-30T00:20:00+08:00",
+              warningPayload: completeWarningPayload("2026-05-30T00:00:00+08:00"),
+              rainfallPayload: null,
+              weatherPayload: null,
+              earthquakePayload: null,
+              typhoonPayload: typhoonFeed(["2026-05-11T14:00:00+08:00"]),
+            },
+          }),
+          { status: 200 },
+        ),
+      now: () => new Date(NOW),
+    });
+
+    const typhoon = result?.sources.find((source) => source.key === "typhoon");
+    expect(typhoon?.provenance).toBe("cache");
+    expect(typhoon?.stale).toBe(false);
+    expect(typhoon?.quiet).toBe(true);
+  });
+});
