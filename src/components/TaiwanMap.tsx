@@ -1,5 +1,5 @@
 import type { MapCountyStatus } from "../lib/presentation";
-import { COUNTY_INSET_BORDERS, COUNTY_MAP_VIEWBOX, COUNTY_SHAPES } from "../lib/countyShapes";
+import { COUNTY_INSET_BORDERS, COUNTY_INSET_TOWNS, COUNTY_MAP_VIEWBOX, COUNTY_SHAPES } from "../lib/countyShapes";
 
 const FILL: Record<MapCountyStatus, string> = {
   alarm: "rgb(var(--alarm))",
@@ -44,6 +44,18 @@ export function TaiwanMap({
       {COUNTY_SHAPES.filter((shape) => INSET_LABELS[shape.countyName]).map((shape) => (
         <text key={shape.countyName} x={shape.bounds[0]} y={shape.bounds[1] - 6} className="fill-muted text-xs font-bold">
           {INSET_LABELS[shape.countyName]}
+        </text>
+      ))}
+      {/* Township frames inside a county inset (烏坵 belongs to 金門縣); the label sits just under its frame. */}
+      {COUNTY_INSET_TOWNS.map((town) => (
+        <text
+          key={town.name}
+          x={(town.bounds[0] + town.bounds[2]) / 2}
+          y={town.bounds[3] + 12}
+          textAnchor="middle"
+          className="fill-muted text-xs font-bold"
+        >
+          {town.name}
         </text>
       ))}
 
