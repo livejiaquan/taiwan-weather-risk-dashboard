@@ -29,7 +29,7 @@ const topology = simplify(pre, quantile(pre, KEEP_RATIO));
 
 const counties = feature(topology, topology.objects.counties) as unknown as FeatureCollection<
   Geometry,
-  { COUNTYNAME: string; COUNTYENG: string }
+  { COUNTYNAME: string; COUNTYENG: string; COUNTYCODE: string }
 >;
 const insetMesh = mesh(topology, topology.objects.compBorders as never);
 const projection = geoIdentity().fitExtent(
@@ -41,12 +41,35 @@ const projection = geoIdentity().fitExtent(
 );
 const path = geoPath(projection).digits(1);
 
+// Township-level inset frames (烏坵 inside the Kinmen inset). Each gets a label,
+// and its largest islet is kept even when below MIN_POLYGON_AREA so the frame is never empty.
+const frames = feature(topology, topology.objects.compBorders) as unknown as FeatureCollection<
+  Geometry,
+  { BORDERLEVEL: string; NAME: string; CODE: string }
+>;
+const townFrames = frames.features
+  .filter((frame) => frame.properties.BORDERLEVEL === "TOWN")
+  .map((frame) => {
+    const [[x0, y0], [x1, y1]] = path.bounds(frame);
+    return { name: frame.properties.NAME.replace(/鄉$/, ""), countyCode: frame.properties.CODE.slice(0, 5), bounds: [x0, y0, x1, y1] };
+  });
+const inside = (point: [number, number], [x0, y0, x1, y1]: number[]) => point[0] >= x0 && point[0] <= x1 && point[1] >= y0 && point[1] <= y1;
+
 for (const county of counties.features) {
   if (county.geometry.type !== "MultiPolygon") continue;
   const polygons = county.geometry.coordinates;
   const areas = polygons.map((coordinates) => path.area({ type: "Polygon", coordinates }));
   const largest = Math.max(...areas);
-  county.geometry.coordinates = polygons.filter((_, index) => areas[index] >= MIN_POLYGON_AREA || areas[index] === largest);
+  const keep = new Set(polygons.flatMap((_, index) => (areas[index] >= MIN_POLYGON_AREA || areas[index] === largest ? [index] : [])));
+  for (const frame of townFrames) {
+    const within = polygons.flatMap((coordinates, index) =>
+      inside(path.centroid({ type: "Polygon", coordinates }), frame.bounds) ? [index] : [],
+    );
+    if (within.length > 0 && !within.some((index) => keep.has(index))) {
+      keep.add(within.reduce((best, index) => (areas[index] > areas[best] ? index : best)));
+    }
+  }
+  county.geometry.coordinates = polygons.filter((_, index) => keep.has(index));
 }
 
 const knownNames = new Set(COUNTIES.map((county) => county.countyName));
@@ -61,6 +84,13 @@ const shapes = counties.features.map((county) => {
 if (shapes.length !== COUNTIES.length) throw new Error(`Expected ${COUNTIES.length} counties, got ${shapes.length}`);
 
 const insetBorders = path(insetMesh) ?? "";
+const countyNameByCode = new Map(counties.features.map((county) => [county.properties.COUNTYCODE, county.properties.COUNTYNAME.replace(/^台/, "臺")]));
+const insetTowns = townFrames.map((frame) => ({
+  name: frame.name,
+  countyName: countyNameByCode.get(frame.countyCode) ?? "",
+  bounds: frame.bounds.map((value) => Math.round(value * 10) / 10),
+}));
+if (insetTowns.some((town) => !knownNames.has(town.countyName))) throw new Error("Inset town without a known county");
 
 shapes.sort(
   (a, b) =>
@@ -83,6 +113,9 @@ export interface CountyShape {
 export const COUNTY_MAP_VIEWBOX = "0 0 ${WIDTH} ${HEIGHT}";
 
 export const COUNTY_INSET_BORDERS = ${JSON.stringify(insetBorders)};
+
+/** Township frames drawn inside a county inset (烏坵 in the Kinmen inset), for labelling. */
+export const COUNTY_INSET_TOWNS: Array<{ name: string; countyName: string; bounds: [number, number, number, number] }> = ${JSON.stringify(insetTowns)};
 
 export const COUNTY_SHAPES: CountyShape[] = ${JSON.stringify(shapes)};
 `;
